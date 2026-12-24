@@ -8,13 +8,19 @@ Vite · React · TypeScript · Tailwind CSS · Lucide · Zustand. Funciona sin c
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173, también visible desde la red local
+npm run dev        # http://localhost:5173/Comanda-POS/, también visible desde la red local
 npm test           # reglas de negocio
 npm run build      # compila a dist/
 npm run preview    # sirve dist/ con la PWA activa
 ```
 
 La instalación como app y el uso sin conexión requieren HTTPS (o `localhost`).
+
+## Publicación
+
+Cada cambio en `main` corre las pruebas, compila y publica en https://jahalad.github.io/Comanda-POS/ (`.github/workflows/pages.yml`). Requiere Settings → Pages → Source: **GitHub Actions**.
+
+Si cambia el nombre del repositorio o se usa un dominio propio, hay que ajustar `base` en `vite.config.ts`.
 
 ## Datos de prueba
 

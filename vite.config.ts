@@ -29,5 +29,6 @@ export default defineConfig({
       },
     }),
   ],
-  base: './',
+  // GitHub Pages sirve el sitio bajo el nombre del repositorio (distingue mayúsculas).
+  base: '/Comanda-POS/',
 })
