@@ -1,5 +1,5 @@
 import { totalCuenta } from '../../domain/cuenta'
-import { cuentaDeMesa, estadoMesa, grupoDe, nombreGrupo, reservaActiva, type EstadoMesa } from '../../domain/mesas'
+import { abierta, estadoMesa, grupoDe, nombreGrupo, reservaActiva, type EstadoMesa } from '../../domain/mesas'
 import { minutosDesde } from '../../domain/tiempo'
 import type { Cuenta, Mesa, Reserva } from '../../domain/types'
 import { useStore } from '../../store'
@@ -18,6 +18,8 @@ export interface MesaViva {
   sinPedir: number
   alerta: boolean
   listos: number
+  /** Más de una si dos equipos la abrieron sin internet. */
+  abiertas: Cuenta[]
 }
 
 export function useSalon(): MesaViva[] {
@@ -29,13 +31,14 @@ export function useSalon(): MesaViva[] {
   const ahora = useAhora()
   return mesas.filter((m) => !m.unidaA).map((mesa) => {
     const grupo = grupoDe(mesa, mesas)
-    const cuenta = cuentaDeMesa(mesa.id, cuentas)
+    const abiertas = cuentas.filter((c) => c.mesaId === mesa.id && abierta(c))
+    const cuenta: Cuenta | undefined = abiertas[0]
     const reserva = reservaActiva(grupo.map((m) => m.id), reservas, config, ahora)
     const estado = estadoMesa(cuenta, reserva)
     const sinPedir = cuenta ? minutosDesde(cuenta.ultimoPedidoEn ?? cuenta.abiertaEn, ahora) : 0
     return {
       mesa, grupo, nombre: nombreGrupo(grupo), capacidad: grupo.reduce((a, m) => a + m.capacidad, 0), estado, cuenta, reserva,
-      total: cuenta ? totalCuenta(cuenta) : 0, sinPedir, alerta: estado === 'ocupada' && sinPedir >= config.minutosAlerta,
+      abiertas, total: abiertas.reduce((a, c) => a + totalCuenta(c), 0), sinPedir, alerta: estado === 'ocupada' && sinPedir >= config.minutosAlerta,
       listos: cuenta ? comandas.filter((k) => k.cuentaId === cuenta.id).flatMap((k) => k.items).filter((i) => i.estado === 'listo').length : 0,
     }
   })

@@ -4,6 +4,7 @@ import { Cobro } from './features/cobro/Cobro'
 import { Pedido } from './features/pedido/Pedido'
 import { Armazon } from './layout/Armazon'
 import { MODULOS, moduloVisible } from './layout/modulos'
+import { vigilar } from './nube/sincronizar'
 import { useStore, useUsuario, usePuede } from './store'
 import { eventoSinEspacio } from './store/almacen'
 import { CapaAutorizacion } from './ui/autorizacion'
@@ -17,6 +18,7 @@ export function App() {
     window.addEventListener(eventoSinEspacio, f)
     return () => window.removeEventListener(eventoSinEspacio, f)
   }, [])
+  useEffect(vigilar, [])
   const usuario = useUsuario()
   return (
     <>

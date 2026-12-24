@@ -1,5 +1,5 @@
 import { congelarCompartidos } from '../domain/cuenta'
-import { choqueReserva, cuentaDeMesa, grupoDe } from '../domain/mesas'
+import { abierta, choqueReserva, cuentaDeMesa, grupoDe } from '../domain/mesas'
 import type { Cuenta, Mesa, Reserva } from '../domain/types'
 import { uid } from '../lib/id'
 import { ahoraIso, autorizacionValida, usarAutorizacion, type Base, type Fallo, type Get, type Set } from './base'
@@ -14,6 +14,28 @@ export function nuevaCuenta(s: Base, datos: Pick<Cuenta, 'canal'> & Partial<Cuen
   }
   s.cuentas.push(c)
   return s.cuentas[s.cuentas.length - 1]
+}
+
+/** Pasa todo a la primera cuenta y quita las demás. */
+function juntar(d: Base, cuentas: Cuenta[]): void {
+  const [destino, ...otras] = cuentas
+  if (!otras.length) return
+  cuentas.forEach(congelarCompartidos)
+  for (const c of otras) {
+    destino.comensales.push(...c.comensales)
+    destino.lineas.push(...c.lineas)
+    destino.pagos.push(...c.pagos)
+    Object.assign(destino.padrinos, c.padrinos)
+    destino.subgrupos.push(...c.subgrupos)
+    for (const [k, v] of Object.entries(c.notasEstacion ?? {}))
+      destino.notasEstacion = { ...destino.notasEstacion, [k]: [destino.notasEstacion?.[k], v].filter(Boolean).join(' · ') }
+    destino.partes = undefined
+    if (c.abiertaEn < destino.abiertaEn) destino.abiertaEn = c.abiertaEn
+    if ((c.ultimoPedidoEn ?? '') > (destino.ultimoPedidoEn ?? '')) destino.ultimoPedidoEn = c.ultimoPedidoEn
+    for (const k of d.comandas) if (k.cuentaId === c.id) k.cuentaId = destino.id
+  }
+  const fuera = new Set(otras.map((c) => c.id))
+  d.cuentas = d.cuentas.filter((c) => !fuera.has(c.id))
 }
 
 export const sliceSalon = (set: Set, get: Get) => ({
@@ -82,25 +104,12 @@ export const sliceSalon = (set: Set, get: Get) => ({
       const cuentas = todas.map((id) => cuentaDeMesa(id, d.cuentas)).filter((c) => !!c)
       const principal = cuentas[0]?.mesaId ?? todas[0]
       for (const m of d.mesas) if (todas.includes(m.id)) { m.unidaA = m.id === principal ? undefined : principal; delete m.unionTemporal }
-      const [destino, ...otras] = cuentas
-      if (!otras.length) return
-      cuentas.forEach(congelarCompartidos)
-      for (const c of otras) {
-        destino.comensales.push(...c.comensales)
-        destino.lineas.push(...c.lineas)
-        destino.pagos.push(...c.pagos)
-        Object.assign(destino.padrinos, c.padrinos)
-        destino.subgrupos.push(...c.subgrupos)
-        for (const [k, v] of Object.entries(c.notasEstacion ?? {}))
-          destino.notasEstacion = { ...destino.notasEstacion, [k]: [destino.notasEstacion?.[k], v].filter(Boolean).join(' · ') }
-        destino.partes = undefined
-        if (c.abiertaEn < destino.abiertaEn) destino.abiertaEn = c.abiertaEn
-        if ((c.ultimoPedidoEn ?? '') > (destino.ultimoPedidoEn ?? '')) destino.ultimoPedidoEn = c.ultimoPedidoEn
-        for (const k of d.comandas) if (k.cuentaId === c.id) k.cuentaId = destino.id
-      }
-      const fuera = new Set(otras.map((c) => c.id))
-      d.cuentas = d.cuentas.filter((c) => !fuera.has(c.id))
+      juntar(d, cuentas)
     })
+  },
+  /** Dos equipos abrieron la misma mesa sin internet: sus comensales, consumos y pagos quedan en la más antigua. */
+  juntarCuentas(mesaId: string): void {
+    set((d) => juntar(d, d.cuentas.filter((c) => c.mesaId === mesaId && abierta(c))))
   },
   dividirMesas(id: string): Fallo {
     const s = get()

@@ -1,13 +1,14 @@
-import { ChevronDown, CloudOff, LogOut, Lock, Menu, Moon, Sun, Users } from 'lucide-react'
+import { ChevronDown, LogOut, Lock, Menu, Moon, Sun, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { ocupacion } from '../domain/mesas'
 import { jornadaDe } from '../domain/tiempo'
 import { entrar, salir } from '../nube/equipo'
 import { useStore, useUsuario } from '../store'
 import { confirmar, resultado } from '../ui/avisos'
-import { useAhora, useEnLinea, useTema } from '../ui/hooks'
+import { useAhora, useTema } from '../ui/hooks'
 import { Boton, BotonIcono, Modal } from '../ui/kit'
 import { PinPad } from '../ui/PinPad'
+import { EstadoNube } from './EstadoNube'
 import type { Modulo } from './modulos'
 
 export function Armazon({ modulos, actual, onIr, children }: { modulos: Modulo[]; actual?: string; onIr: (id: string) => void; children: ReactNode }) {
@@ -55,7 +56,6 @@ function Encabezado({ menu }: { menu?: () => void }) {
   const config = useStore((s) => s.config)
   const cuentas = useStore((s) => s.cuentas)
   const ahora = useAhora()
-  const enLinea = useEnLinea()
   const personas = ocupacion(cuentas)
   const pct = Math.min(100, (personas / Math.max(1, config.aforoMaximo)) * 100)
   const lleno = personas >= config.aforoMaximo
@@ -69,7 +69,7 @@ function Encabezado({ menu }: { menu?: () => void }) {
           Jornada {jornada.toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' })}
         </p>
       </div>
-      {!enLinea && <span className="flex items-center gap-1 text-sm font-semibold text-tinta2" title="Sin internet: Comanda sigue funcionando en este equipo"><CloudOff size={18} /><span className="hidden sm:inline">Sin internet</span></span>}
+      <EstadoNube />
       {config.canales.mesa && (
         <div className="w-15 shrink-0 sm:w-32" title="Personas sentadas ahora / aforo máximo">
           <p className={`cifra flex items-center gap-1 text-sm font-bold ${lleno ? 'text-peligro' : ''}`}>

@@ -136,6 +136,7 @@ export async function terminarVinculo(): Promise<Fallo> {
   S().bloquear()
 }
 export async function desvincular(): Promise<void> {
+  S().sincApagar()
   salir(false)
   marcarVinculado(false)
   olvidarPin()

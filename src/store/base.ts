@@ -1,5 +1,6 @@
 import type { Cuenta, Datos, PermisoAutorizacion } from '../domain/types'
 import { sobrepagada } from '../domain/cuenta'
+import type { Movimiento } from '../domain/movimientos'
 import { CENTRAL } from '../domain/stock'
 import { uid } from '../lib/id'
 import { produce } from 'immer'
@@ -10,7 +11,21 @@ export interface Sesion {
   /** Autorización vigente para editar el plano. */
   edicionPlano: string | null
 }
-export type Base = Datos & Sesion
+export interface Rechazo { id: string; fecha: string; usuarioId: string; que: string; motivo: string }
+/** Se guarda junto con los datos, en la misma escritura: nunca queda un cambio sin su movimiento ni al revés. */
+export interface Sinc {
+  activa: boolean
+  /** Operación 100% Local: se sigue anotando todo, pero no se envía ni se recibe. */
+  soloLocal: boolean
+  cola: Movimiento[]
+  /** Hasta qué cambio del servidor tiene este equipo. */
+  cursor: number
+  orden: Record<string, number>
+  rechazos: Rechazo[]
+  ultima?: number
+}
+export const SINC_INICIAL: Sinc = { activa: false, soloLocal: false, cola: [], cursor: 0, orden: {}, rechazos: [] }
+export type Base = Datos & Sesion & { sinc: Sinc }
 export type Set = (fn: (s: Base) => void) => void
 export type Get = () => Base
 /** Mensaje de error para mostrar, o undefined si salió bien. */

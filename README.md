@@ -65,13 +65,22 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 
 ## Nube (Supabase)
 
-`supabase/01_base.sql` crea las tablas, la seguridad y las funciones. Se pega completo en el SQL Editor, después de crear la cuenta de los equipos en Authentication → Users, y se puede ejecutar más de una vez.
+`supabase/01_base.sql` crea las tablas, la seguridad y las funciones. Se pega completo en el SQL Editor, después de crear la cuenta de los equipos en Authentication → Users, y se puede ejecutar más de una vez. Después se ejecuta igual `supabase/02_sincronizar.sql`, que comparte mesas, pedidos, carta y caja.
 
 - **Vincular.** Configuración → Nube, con la cuenta de los equipos. La primera vez crea el local; el resto del equipo queda sin PIN hasta que se le asigne.
 - **PIN.** Con el equipo vinculado los valida el servidor (bcrypt, bloqueo creciente cada cinco fallos). Los hash viven en el esquema `privado`, que la API no publica.
 - **Escritura.** Nadie escribe directo en las tablas: solo las funciones, que revisan la sesión y los permisos.
-- **Sin internet.** Entra o aprueba quien ya usó su PIN en ese equipo durante el turno (máximo 12 h). Lo aprobado queda «por revisar» en Autorizaciones, solo en ese equipo.
+- **Sin internet.** Entra o aprueba quien ya usó su PIN en ese equipo durante el turno (máximo 12 h). Lo aprobado queda «por revisar» en Autorizaciones.
 - **Código.** `src/nube/equipo.ts` es la única puerta para verificar un PIN; sin vincular, usa el store local.
+
+### Datos compartidos
+
+- **Movimientos.** Toda acción pasa por `set` en `src/store/index.ts`, que anota qué cambió (`src/domain/movimientos.ts`) en la misma escritura que los datos. `src/nube/sincronizar.ts` los envía en orden; el servidor reconoce cada uno por su id y no lo aplica dos veces. El stock viaja como sumas y restas.
+- **Misma regla en dos lugares.** `aplicarEn` (TypeScript) y `privado.aplicar_en` (SQL) deben cambiar juntas.
+- **Choques.** Se conservan ambos pagos y Caja avisa; dos cuentas en una mesa se muestran y se pueden juntar; un pedido tardío reabre la cuenta; enviar o anular dos veces lo mismo vale una. Lo rechazado queda a la vista en Configuración → Nube.
+- **Operación 100% Local.** Es de cada equipo: anota todo sin enviar ni recibir, y al apagarla lo envía. El PIN se sigue validando en el servidor si hay internet.
+- **Historial.** Los equipos guardan 8 días de cuentas cerradas y 31 de cajas y autorizaciones; el resto queda en el servidor.
+- **Confianza.** El servidor revisa los permisos de quien figura en cada movimiento, pero lo hecho sin internet depende de la cuenta de los equipos: si se pierde un celular, cambia su contraseña.
 
 `supabase/pruebas/correr.sh` prueba todo en un PostgreSQL temporal.
 

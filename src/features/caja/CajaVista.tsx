@@ -1,6 +1,6 @@
 import { ArrowDownToLine, ArrowUpFromLine, Lock, Printer } from 'lucide-react'
 import { useState } from 'react'
-import { destinoDe } from '../../domain/cuenta'
+import { destinoDe, saldos, sobrepagada } from '../../domain/cuenta'
 import { jornadaDe } from '../../domain/tiempo'
 import type { Canal, Cuenta, MetodoPago } from '../../domain/types'
 import { clp, fechaHora, hora } from '../../lib/formato'
@@ -36,6 +36,8 @@ export function CajaVista() {
   const porCanal = sumaPor(pagos.map((x) => ({ k: x.c.canal, n: x.p.monto })))
   const porGarzon = sumaPor(pagos.map((x) => ({ k: x.c.garzonId, n: x.p.propina })))
   const cola = s.cuentas.filter((c) => c.boleta === 'pendiente_envio').length
+  const cajasAbiertas = s.cajas.filter((c) => !c.cerradaEn).length
+  const pagadasDeMas = s.cuentas.filter((c) => c.pagos.some((p) => p.jornada === jornada) && sobrepagada(c))
   const anteriores = s.cajas.filter((c) => c.cerradaEn).slice(0, 5)
 
   return (
@@ -49,6 +51,19 @@ export function CajaVista() {
         </div>
       ) : <Boton tam="lg" onClick={() => setDialogo('abrir')}>Abrir caja</Boton>}
     >
+      {cajasAbiertas > 1 && <p role="status" className="rounded-2xl border-2 border-peligro bg-panel p-4 font-semibold">Hay {cajasAbiertas} cajas abiertas: se abrieron en equipos distintos. Cierra esta y aparecerá la otra.</p>}
+      {pagadasDeMas.length > 0 && (
+        <Panel titulo="Cobros por revisar" bajada="Se pagó más de lo consumido. Puede ser un cobro repetido desde dos equipos: confirma con el cliente y devuelve la diferencia.">
+          <ul className="divide-y divide-linea">
+            {pagadasDeMas.map((c) => (
+              <li key={c.id} className="flex items-center gap-3 py-2">
+                <span className="min-w-0 flex-1"><strong className="block break-words">{nombreDe(c)}</strong><span className="text-sm text-tinta2">{c.pagos.map((p) => `${hora(p.fecha)} ${clp(p.monto)}`).join(' · ')}</span></span>
+                <span className="cifra font-bold text-peligro">{clp(Object.values(saldos(c)).reduce((a, n) => a - Math.min(0, n), 0))} de más</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
       <div className="grid gap-3 sm:grid-cols-3">
         <Dato nombre="Ventas de la jornada" valor={clp(ventas)} />
         <Dato nombre="Propinas de la jornada" valor={clp(propinas)} />

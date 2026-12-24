@@ -159,7 +159,7 @@ export function Configuracion() {
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <Boton variante="borde" onClick={descargar}><Download size={20} /> Descargar respaldo</Boton>
           <Boton variante="borde" onClick={() => archivo.current?.click()}><Upload size={20} /> Cargar respaldo</Boton>
-          <Boton variante="peligro" className="sm:col-span-2" onClick={async () => { if (await confirmar({ titulo: '¿Restablecer los datos de prueba?', detalle: 'Se borran ventas, mesas, carta y equipo de este dispositivo. Descarga un respaldo antes si los necesitas.', accion: 'Borrar y restablecer', peligro: true })) { s.reiniciarDatos(); resultado(undefined, 'Datos de prueba restablecidos') } }}><RotateCcw size={20} /> Restablecer datos de prueba</Boton>
+          <Boton variante="peligro" className="sm:col-span-2" onClick={async () => { if (await confirmar({ titulo: '¿Restablecer los datos de prueba?', detalle: 'Se borran ventas, mesas, carta y equipo de este dispositivo. Descarga un respaldo antes si los necesitas.', accion: 'Borrar y restablecer', peligro: true })) resultado(s.reiniciarDatos(), 'Datos de prueba restablecidos') }}><RotateCcw size={20} /> Restablecer datos de prueba</Boton>
         </div>
         <input
           ref={archivo} type="file" accept="application/json,.json" className="hidden" aria-label="Archivo de respaldo"
@@ -179,7 +179,7 @@ export function Configuracion() {
     mesas: `${c.apertura === 'directa' ? 'Apertura directa' : 'Con comensales'} · alerta ${c.minutosAlerta} min`,
     stock: `${c.bodega === 'unica' ? 'Bodega única' : 'Bodega por estación'} · ${c.stockCero === 'bloquear' ? 'bloquea sin stock' : 'solo advierte'}`,
     cobro: `Propina ${c.propinaPct}% · corte ${c.horaCorte}`,
-    nube: vinculado() ? 'Este equipo está vinculado' : 'Sin vincular',
+    nube: !vinculado() ? 'Sin vincular' : !s.sinc.activa ? 'Vinculado, sin compartir datos' : s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
     impresion: imprime ? 'Imprime al enviar' : 'Impresión manual',
     respaldo: c.modoPruebas ? 'Modo de pruebas encendido' : 'Descargar o cargar datos',
   }

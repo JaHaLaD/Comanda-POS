@@ -38,6 +38,8 @@ revoke all on sequence public.comanda_rev from public, anon, authenticated;
 create or replace function privado.marcar_revision() returns trigger
 language plpgsql security definer set search_path = '' as
 $$ begin
+  -- De a una escritura por vez: así ningún equipo puede saltarse un cambio que se confirmó tarde.
+  perform pg_advisory_xact_lock(hashtext('comanda-rev'));
   new.rev := nextval('public.comanda_rev');
   new.actualizado_en := now();
   return new;
@@ -176,6 +178,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v_usuario text := privado.usuario_de(p_token);
 begin
   if v_usuario is null then return jsonb_build_object('ok', true); end if;
+  perform pg_advisory_xact_lock(hashtext('comanda-rev'));
   delete from privado.sesiones where token_hash = encode(extensions.digest(p_token, 'sha256'), 'hex');
   if p_terminar then
     update public.turnos set datos = datos || jsonb_build_object('fin', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))

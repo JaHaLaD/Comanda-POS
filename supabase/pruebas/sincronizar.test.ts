@@ -1,0 +1,247 @@
+// @vitest-environment node
+/** Varios equipos reales (el store de la app) contra las funciones reales en PostgreSQL. Lo ejecuta correr.sh. */
+import { execFileSync } from 'node:child_process'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Datos } from '../../src/domain/types'
+
+const psql = (q: string) => execFileSync('psql', ['-h', '127.0.0.1', '-p', '54329', '-U', 'postgres', '-qXAt', '-v', 'ON_ERROR_STOP=1'], { input: q, maxBuffer: 1e8 }).toString().trim()
+const EQUIPO = "set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001'; set role authenticated;\n"
+const lit = (v: unknown) => `$zz$${JSON.stringify(v)}$zz$`
+
+type Tienda = typeof import('../../src/store')['useStore']
+type R = { vistos: string[]; rechazos: { id: string; motivo: string }[]; filas: never[]; cursor: number; mas: boolean }
+const TABLAS = ['config', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'movimientos_stock', 'categorias', 'productos', 'promociones', 'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas']
+
+async function equipo(): Promise<Tienda> {
+  vi.resetModules()
+  const memoria = new Map<string, string>()
+  const caja = { getItem: (k: string) => memoria.get(k) ?? null, setItem: (k: string, v: string) => void memoria.set(k, v), removeItem: (k: string) => void memoria.delete(k) }
+  vi.stubGlobal('localStorage', caja)
+  vi.stubGlobal('sessionStorage', caja)
+  const { useStore } = await import('../../src/store')
+  useStore.getState().cambiarPerfilPrueba('#01')
+  return useStore
+}
+/** «pierde» simula que el servidor aplicó el envío pero la respuesta nunca llegó. */
+function sinc(t: Tienda, pierde = false): R['rechazos'] {
+  const s = () => t.getState()
+  const rechazos: R['rechazos'] = []
+  for (;;) {
+    const lote = s().sinc.cola.slice(0, 100)
+    const r = JSON.parse(psql(`${EQUIPO}select public.sincronizar(${lit(lote)}::jsonb, ${s().sinc.cursor})`)) as R & { error?: string }
+    expect(r.error).toBeUndefined()
+    if (pierde) return []
+    rechazos.push(...r.rechazos)
+    s().sincRecibir(r.filas, r.vistos, r.cursor, [])
+    if (!r.mas && !s().sinc.cola.length) return rechazos
+  }
+}
+const COMPARTIDO: (keyof Datos)[] = ['config', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas']
+const foto = (t: Tienda) => JSON.parse(JSON.stringify(Object.fromEntries(COMPARTIDO.map((k) => {
+  const x = t.getState()[k]
+  // PostgreSQL reordena las claves de un objeto: se comparan sin orden; las listas, por id.
+  return [k, Array.isArray(x) ? [...x].sort((a, b) => (a.id < b.id ? -1 : 1)) : x]
+}))))
+const iguales = (a: Tienda, b: Tienda) => expect(foto(a)).toEqual(foto(b))
+const aut = (t: Tienda, permiso: 'aut_anular' | 'aut_descuento' | 'aut_editar_plano') => {
+  const r = t.getState().autorizar({ permiso, detalle: 'x' }, '#01', '123456')
+  if ('error' in r) throw new Error(r.error)
+  return r.id
+}
+const abrir = (t: Tienda, mesa: string) => { const r = t.getState().abrirMesa(mesa, ['Ana', 'Beto']); if ('error' in r) throw new Error(r.error); return r.id }
+const cuenta = (t: Tienda, id: string) => t.getState().cuentas.find((c) => c.id === id)!
+const pedir = (t: Tienda, id: string, producto = 'Piscola', comensal = 0) => {
+  const p = t.getState().productos.find((x) => x.nombre.startsWith(producto))!
+  expect(t.getState().agregarProducto(id, p, { comensalId: cuenta(t, id).comensales[comensal].id })).toBeUndefined()
+}
+const pagar = (t: Tienda, id: string) => {
+  const c = cuenta(t, id)
+  const monto = c.lineas.filter((l) => l.estado === 'comandada').reduce((a, l) => a + l.precioUnit * l.cantidad - l.descuento - l.descuentoPromo, 0)
+  return t.getState().registrarPago(id, { monto, propina: 0, metodo: 'debito', etiqueta: 'Todo' })
+}
+
+describe.skipIf(!process.env.COMANDA_PG)('sincronizar entre equipos', () => {
+  let a: Tienda, b: Tienda
+  beforeAll(async () => {
+    a = await equipo()
+    const { perfiles, usuarios } = a.getState()
+    psql(`${EQUIPO}select public.iniciar_local(${lit(perfiles)}, ${lit(usuarios)}, '#01', '739182')`)
+  })
+  beforeEach(async () => {
+    psql(`truncate ${TABLAS.map((t) => `public.${t}`).join()}, privado.movimientos`)
+    a = await equipo()
+    b = await equipo()
+    a.getState().sincActivar('subir_sin_ventas')
+    sinc(a)
+    b.getState().sincActivar('bajar')
+    sinc(b)
+    if (!a.getState().cajas.some((c) => !c.cerradaEn)) a.getState().abrirCaja(10_000)
+    sinc(a); sinc(b)
+  })
+
+  it('el segundo equipo queda igual al primero, en el mismo orden', () => {
+    iguales(a, b)
+    for (const k of ['productos', 'mesas', 'estaciones', 'insumos'] as const) expect(b.getState()[k].map((x) => x.id)).toEqual(a.getState()[k].map((x) => x.id))
+  })
+
+  it('un servicio completo llega igual al otro equipo', () => {
+    const id = abrir(a, 'm-1')
+    pedir(a, id); pedir(a, id, 'Piscola', 1)
+    a.getState().notaEstacion(id, a.getState().estaciones[0].id, 'Rápido')
+    expect(a.getState().enviarComanda(id)).toBeUndefined()
+    sinc(a); sinc(b); iguales(a, b)
+    const k = b.getState().comandas.find((x) => x.cuentaId === id)!
+    b.getState().marcarItems(k.items.map((i) => i.id), 'listo')
+    b.getState().agregarComensal(id, 'Carla')
+    pedir(b, id, 'Piscola', 2)
+    b.getState().enviarComanda(id)
+    sinc(b); sinc(a); iguales(a, b)
+    a.getState().aplicarDescuento(id, { tipo: 'porcentaje', valor: 10, motivo: 'x' }, aut(a, 'aut_descuento'))
+    a.getState().anularLinea(id, cuenta(a, id).lineas[0].id, 1, 'x', aut(a, 'aut_anular'))
+    expect(pagar(a, id)).toBeUndefined()
+    expect(a.getState().cerrarCuenta(id)).toBeUndefined()
+    expect(sinc(a)).toEqual([]); sinc(b); iguales(a, b)
+    expect(cuenta(b, id).estado).toBe('cerrada')
+  })
+
+  it('administrar carta, plano, reservas, caja y ajustes también viaja', () => {
+    const s = a.getState
+    s().configurar({ nombreLocal: "L'Ñandú", propinaPct: 12 })
+    s().guardarEstacion(undefined, 'Parrilla')
+    s().eliminarEstacion(s().estaciones[0].id, s().estaciones[1].id)
+    s().alternarAgotado(s().productos[0].id)
+    const p = s().productos[1]
+    s().guardarProducto({ ...p, precio: 9990, pasos: [...p.pasos].reverse() })
+    s().guardarCategoria({ nombre: 'Nueva' })
+    s().eliminarPromo(s().promociones[0].id)
+    s().abrirEdicionPlano(aut(a, 'aut_editar_plano'))
+    s().moverMesa('m-1', 33, 44)
+    expect(s().unirMesas(['m-1', 'm-2'])).toBeUndefined()
+    s().guardarReserva({ nombre: 'Z', telefono: '1', personas: 2, fechaHora: new Date(Date.now() + 864e5).toISOString(), mesaIds: ['m-3'] })
+    s().moverEfectivo('ingreso', 500, 'x'); s().moverEfectivo('ingreso', 700, 'y')
+    s().configurar({ bodega: 'multi' })
+    expect(sinc(a)).toEqual([]); sinc(b); iguales(a, b)
+    s().configurar({ bodega: 'unica' })
+    s().dividirMesas('m-1')
+    s().cerrarCaja(1000)
+    expect(sinc(a)).toEqual([]); sinc(b); iguales(a, b)
+  })
+
+  it('repetir un envío sin respuesta no duplica nada', () => {
+    const insumos = a.getState().insumos
+    const id = abrir(a, 'm-1'); pedir(a, id); a.getState().enviarComanda(id); pagar(a, id)
+    const cola = a.getState().sinc.cola.length
+    sinc(a, true); sinc(a, true)
+    expect(a.getState().sinc.cola).toHaveLength(cola)
+    sinc(a); sinc(b); iguales(a, b)
+    expect(cuenta(b, id).pagos).toHaveLength(1)
+    const gasto = (t: Tienda) => t.getState().insumos.map((i, n) => i.stock.central - insumos[n].stock.central).filter(Boolean)
+    expect(gasto(b).length).toBeGreaterThan(0)
+    expect(gasto(b)).toEqual(gasto(a))
+  })
+
+  it('sin internet, dos equipos venden a la vez y el stock descuenta las dos ventas', () => {
+    const [x, y] = [abrir(a, 'm-1'), abrir(b, 'm-2')]
+    const p = a.getState().productos.find((k) => k.nombre.startsWith('Piscola'))!.componentes.flatMap((c) => c.receta)[0]
+    const stock = (t: Tienda) => t.getState().insumos.find((i) => i.id === p.insumoId)!.stock.central
+    const antes = stock(a)
+    pedir(a, x); a.getState().enviarComanda(x)
+    pedir(b, y); b.getState().enviarComanda(y)
+    sinc(b)
+    // Lo recibido no pisa lo que este equipo aún no envía.
+    const r = JSON.parse(psql(`${EQUIPO}select public.sincronizar('[]', ${a.getState().sinc.cursor})`)) as R
+    a.getState().sincRecibir(r.filas, [], r.cursor, [])
+    expect(stock(a)).toBeCloseTo(antes - 2 * p.cantidad, 5)
+    sinc(a); sinc(b); iguales(a, b)
+    expect(stock(b)).toBeCloseTo(antes - 2 * p.cantidad, 5)
+    const folios = b.getState().cuentas.map((c) => c.folio)
+    expect(new Set(folios).size).toBe(folios.length)
+    const numeros = b.getState().comandas.map((c) => c.numero)
+    expect(new Set(numeros).size).toBe(numeros.length)
+  })
+
+  it('la misma mesa abierta en dos equipos conserva las dos cuentas y se pueden juntar', () => {
+    const [x, y] = [abrir(a, 'm-1'), abrir(b, 'm-1')]
+    pedir(a, x); a.getState().enviarComanda(x); pedir(b, y); b.getState().enviarComanda(y)
+    sinc(a); sinc(b); sinc(a); iguales(a, b)
+    expect(a.getState().cuentas.filter((c) => c.mesaId === 'm-1')).toHaveLength(2)
+    // Mientras se juntan, el otro equipo pide en la cuenta que desaparece: se avisa, no se pierde en silencio.
+    a.getState().juntarCuentas('m-1')
+    const queda = a.getState().cuentas.find((c) => c.mesaId === 'm-1')!.id
+    const fuera = queda === x ? y : x
+    pedir(b, fuera); b.getState().enviarComanda(fuera)
+    sinc(a)
+    const r = sinc(b)
+    expect(r.length).toBeGreaterThan(0)
+    expect(r[0].motivo).toMatch(/juntó/)
+    sinc(a); iguales(a, b)
+    expect(cuenta(b, queda).lineas).toHaveLength(2)
+  })
+
+  it('dos pagos sin internet se conservan los dos', () => {
+    const id = abrir(a, 'm-1'); pedir(a, id); a.getState().enviarComanda(id); sinc(a); sinc(b)
+    expect(pagar(a, id)).toBeUndefined(); expect(pagar(b, id)).toBeUndefined()
+    sinc(a); expect(sinc(b)).toEqual([]); sinc(a); iguales(a, b)
+    expect(cuenta(a, id).pagos).toHaveLength(2)
+  })
+
+  it('enviar o anular dos veces lo mismo vale una', () => {
+    const id = abrir(a, 'm-1'); pedir(a, id); sinc(a); sinc(b)
+    a.getState().enviarComanda(id); b.getState().enviarComanda(id)
+    sinc(a)
+    expect(sinc(b)[0].motivo).toMatch(/ya había/)
+    sinc(a); iguales(a, b)
+    expect(b.getState().comandas.filter((k) => k.cuentaId === id)).toHaveLength(1)
+    const l = cuenta(a, id).lineas[0].id
+    a.getState().anularLinea(id, l, 1, 'x', aut(a, 'aut_anular')); b.getState().anularLinea(id, l, 1, 'x', aut(b, 'aut_anular'))
+    sinc(a); expect(sinc(b)).toHaveLength(1); sinc(a); iguales(a, b)
+  })
+
+  it('un pedido que llega con la cuenta cerrada la reabre, y no se cierra con pedidos sin ver', () => {
+    const id = abrir(a, 'm-1'); pedir(a, id); a.getState().enviarComanda(id); sinc(a); sinc(b)
+    pagar(a, id); a.getState().cerrarCuenta(id)
+    pedir(b, id, 'Piscola', 1); b.getState().enviarComanda(id)
+    sinc(a); sinc(b); sinc(a); iguales(a, b)
+    expect(cuenta(a, id).estado).toBe('abierta')
+    expect(cuenta(a, id).pagos).toHaveLength(1)
+
+    const z = abrir(a, 'm-2'); pedir(a, z); a.getState().enviarComanda(z); sinc(a); sinc(b)
+    pagar(a, z); a.getState().cerrarCuenta(z)
+    pedir(b, z, 'Piscola', 1); b.getState().enviarComanda(z)
+    sinc(b)
+    expect(sinc(a)[0].motivo).toMatch(/sigue abierta/)
+    sinc(b); iguales(a, b)
+    expect(cuenta(a, z).estado).toBe('abierta')
+    expect(cuenta(a, z).pagos).toHaveLength(1)
+  })
+
+  it('100% Local anota sin mezclar, y la descarga completa conserva lo pendiente', () => {
+    a.getState().sincSoloLocal(true)
+    const id = abrir(a, 'm-1'); pedir(a, id); a.getState().enviarComanda(id)
+    expect(a.getState().sinc.cola.length).toBeGreaterThan(2)
+    b.getState().configurar({ nombreLocal: 'Otro' }); sinc(b)
+    a.getState().sincSoloLocal(false)
+    a.getState().sincDescargarTodo()
+    expect(cuenta(a, id).lineas).toHaveLength(1)
+    sinc(a); sinc(b); iguales(a, b)
+    expect(a.getState().config.nombreLocal).toBe('Otro')
+  })
+
+  it('el servidor exige permisos y marca lo aprobado sin internet', () => {
+    const mov = (usuarioId: string, cambios: object[]) => (JSON.parse(psql(`${EQUIPO}select public.sincronizar(${lit([{ id: Math.random().toString(), fecha: 'x', usuarioId, cambios }])}::jsonb, 0)`)) as R).rechazos[0]?.motivo
+    expect(mov('#04', [{ t: 'config', id: 'config', op: 'poner', ruta: ['propinaPct'], v: 0 }])).toMatch(/permiso/)
+    expect(mov('#04', [{ t: 'productos', id: a.getState().productos[0].id, op: 'poner', ruta: ['precio'], v: 1 }])).toMatch(/permiso/)
+    expect(mov('#04', [{ t: 'insumos', id: a.getState().insumos[0].id, op: 'baja' }])).toMatch(/permiso/)
+    expect(mov('#01', [{ t: 'usuarios', id: '#04', op: 'poner', ruta: ['perfilId'], v: 'admin' }])).toMatch(/no es válido/)
+    expect(mov('#04', [{ t: 'autorizaciones', id: 'z', op: 'alta', v: { id: 'z', resultado: 'aprobada', usada: false, revisadaPor: '#01' } }])).toBeUndefined()
+    expect(psql(`select datos->>'sinConexion', datos ? 'revisadaPor' from public.autorizaciones where id='z'`)).toBe('true|f')
+    expect(mov('#04', [{ t: 'autorizaciones', id: 'z', op: 'quitar', ruta: ['sinConexion'] }])).toMatch(/no se puede/)
+    expect(mov('#04', [{ t: 'autorizaciones', id: 'z', op: 'baja' }])).toMatch(/no se puede/)
+    // A medias, nunca: si una parte falla, la otra no queda.
+    expect(mov('#04', [{ t: 'zonas', id: 'q', op: 'alta', v: {} }, { t: 'config', id: 'config', op: 'quitar', ruta: ['tipo'] }])).toMatch(/permiso/)
+    expect(psql(`select count(*) from public.zonas where id='q'`)).toBe('0')
+    expect(psql(`set request.jwt.claim.sub='00000000-0000-0000-0000-000000000009'; set role authenticated; select public.sincronizar('[]', 0) ? 'error'`)).toBe('t')
+    expect(() => psql(`set role anon; select public.sincronizar('[]', 0)`)).toThrow()
+    expect(() => psql(`${EQUIPO}select * from privado.movimientos`)).toThrow()
+  })
+})

@@ -1,6 +1,6 @@
-import { BellRing, Clock, LayoutGrid, Map, Users } from 'lucide-react'
+import { BellRing, Clock, Copy, LayoutGrid, Map, Users } from 'lucide-react'
 import { useState } from 'react'
-import { activos } from '../../domain/cuenta'
+import { activos, totalCuenta } from '../../domain/cuenta'
 import { clp, duracion, hora, plural } from '../../lib/formato'
 import { nombreUsuario, usePuede, useStore } from '../../store'
 import { resultado } from '../../ui/avisos'
@@ -17,6 +17,7 @@ export function Mesas() {
   const [zona, setZona] = useState('todas')
   const [abrir, setAbrir] = useState<MesaViva | null>(null)
   const [reservada, setReservada] = useState<MesaViva | null>(null)
+  const [doble, setDoble] = useState<MesaViva | null>(null)
   const vista = vistaMesas[usuarioId!] ?? 'cuadricula'
   const zonaPlano = zonas.find((z) => z.id === zona) ?? zonas[0]
 
@@ -27,7 +28,8 @@ export function Mesas() {
     else ir(`cuenta/${r.id}`)
   }
   const tocar = (m: MesaViva) => {
-    if (m.cuenta) ir(`${m.estado === 'cuenta' && puede('cobrar') ? 'cobro' : 'cuenta'}/${m.cuenta.id}`)
+    if (m.abiertas.length > 1) setDoble(m)
+    else if (m.cuenta) ir(`${m.estado === 'cuenta' && puede('cobrar') ? 'cobro' : 'cuenta'}/${m.cuenta.id}`)
     else if (m.reserva) setReservada(m)
     else abrirLibre(m)
   }
@@ -68,6 +70,7 @@ export function Mesas() {
       )}
 
       {abrir && <AbrirMesa m={abrir} onCerrar={() => setAbrir(null)} />}
+      {doble && <MesaDoble m={doble} onCerrar={() => setDoble(null)} />}
       {reservada?.reserva && <MesaReservada m={reservada} onCerrar={() => setReservada(null)} />}
     </div>
   )
@@ -91,6 +94,7 @@ function Tarjeta({ m, onClick }: { m: MesaViva; onClick: () => void }) {
             <span className="cifra text-xl font-extrabold">{clp(m.total)}</span>
             <span className="text-xs font-semibold">{nombreUsuario(estado, m.cuenta.garzonId).split(' ')[0]}</span>
           </span>
+          {m.abiertas.length > 1 && <Aviso><Copy size={16} /> {m.abiertas.length} cuentas abiertas</Aviso>}
           {m.listos > 0 && <Aviso><BellRing size={16} /> {plural(m.listos, 'listo', 'listos')} para servir</Aviso>}
           {m.alerta && <Aviso><Clock size={16} /> {duracion(m.sinPedir)} sin pedir</Aviso>}
         </>
@@ -108,6 +112,26 @@ function Tarjeta({ m, onClick }: { m: MesaViva; onClick: () => void }) {
 const Aviso = ({ children }: { children: React.ReactNode }) => (
   <span className="mt-2 flex w-full items-center gap-1.5 rounded-lg bg-black/80 px-2 py-1.5 text-sm font-bold text-white">{children}</span>
 )
+
+function MesaDoble({ m, onCerrar }: { m: MesaViva; onCerrar: () => void }) {
+  const estado = useStore()
+  return (
+    <Modal titulo={`${m.nombre}: ${m.abiertas.length} cuentas`} onCerrar={onCerrar} ancho="max-w-md" bajada="Se abrió en dos equipos a la vez, o llegó un pedido después de cerrarla.">
+      <ul className="space-y-2">
+        {m.abiertas.map((c) => (
+          <li key={c.id}>
+            <button type="button" onClick={() => ir(`cuenta/${c.id}`)} className="flex min-h-14 w-full items-center gap-3 rounded-xl bg-suave px-3 py-2 text-left">
+              <span className="min-w-0 flex-1"><strong className="block break-words">{activos(c).map((x) => x.nombre).join(', ')}</strong><span className="text-sm text-tinta2">{hora(c.abiertaEn)} · {nombreUsuario(estado, c.garzonId)}</span></span>
+              <span className="cifra font-bold">{clp(totalCuenta(c))}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Boton className="mt-4 w-full" onClick={() => { estado.juntarCuentas(m.mesa.id); onCerrar() }}>Son la misma mesa: juntarlas</Boton>
+      <p className="mt-2 text-sm text-tinta2">Los comensales, consumos y pagos quedan en una sola cuenta.</p>
+    </Modal>
+  )
+}
 
 function MesaReservada({ m, onCerrar }: { m: MesaViva; onCerrar: () => void }) {
   const { abrirMesa, estadoReserva } = useStore()
