@@ -120,7 +120,7 @@
   .hoja-comandas pre + pre { break-before: page; }
   /* Se quita del flujo todo lo que no es el papel, para no gastar hojas de más. */
   #root :not(:has(.imprimible), .imprimible, .imprimible *) { display: none; }
-  dialog:has(.imprimible) { position: absolute; inset: 0 auto auto 0; margin: 0; border-radius: 0; }
+  dialog:has(.imprimible) { position: absolute; inset: 0 auto auto 0; margin: 0; border-radius: 0; animation: none; }
   dialog:has(.imprimible), dialog :has(.imprimible) { max-height: none; padding: 0; overflow: visible; }
   .imprimible, .imprimible * { color: #000; }
   .imprimible { width: 72mm; background: #fff; }
