@@ -2,6 +2,7 @@ import { ChevronDown, CloudOff, LogOut, Lock, Menu, Moon, Sun, Users } from 'luc
 import { useState, type ReactNode } from 'react'
 import { ocupacion } from '../domain/mesas'
 import { jornadaDe } from '../domain/tiempo'
+import { entrar, salir } from '../nube/equipo'
 import { useStore, useUsuario } from '../store'
 import { confirmar, resultado } from '../ui/avisos'
 import { useAhora, useEnLinea, useTema } from '../ui/hooks'
@@ -84,7 +85,7 @@ function Encabezado({ menu }: { menu?: () => void }) {
 
 function SelectorPerfil() {
   const usuario = useUsuario()!
-  const { usuarios, perfiles, config, cambiarPerfilPrueba, iniciarTurno, bloquear, terminarTurno } = useStore()
+  const { usuarios, perfiles, config, cambiarPerfilPrueba } = useStore()
   const [abierto, setAbierto] = useState(false)
   const [pidePin, setPidePin] = useState<string | null>(null)
   const [oscuro, alternarTema] = useTema()
@@ -107,7 +108,7 @@ function SelectorPerfil() {
           bajada={destino ? undefined : config.modoPruebas ? 'Modo de pruebas: cambia sin PIN. Se desactiva en Configuración.' : 'Cada persona entra con su PIN.'}
         >
           {destino ? (
-            <PinPad onCompleto={(pin) => { const e = iniciarTurno(destino.id, pin); if (!e) cerrar(); return e }} />
+            <PinPad onCompleto={async (pin) => { const e = await entrar(destino.id, pin); if (!e) cerrar(); return e }} />
           ) : (
             <>
               <ul className="space-y-1">
@@ -126,10 +127,10 @@ function SelectorPerfil() {
               </ul>
               <div className="mt-4 grid grid-cols-2 gap-2 border-t border-linea pt-4">
                 <Boton variante="borde" onClick={alternarTema} className="col-span-2">{oscuro ? <Sun size={20} /> : <Moon size={20} />} {oscuro ? 'Tema claro' : 'Tema oscuro'}</Boton>
-                <Boton variante="borde" onClick={bloquear}><Lock size={20} /> Bloquear</Boton>
+                <Boton variante="borde" onClick={() => salir(false)}><Lock size={20} /> Bloquear</Boton>
                 <Boton
                   variante="borde"
-                  onClick={async () => { if (await confirmar({ titulo: '¿Terminar tu turno?', detalle: 'Las mesas abiertas siguen abiertas para el resto del equipo.', accion: 'Terminar turno' })) terminarTurno() }}
+                  onClick={async () => { if (await confirmar({ titulo: '¿Terminar tu turno?', detalle: 'Las mesas abiertas siguen abiertas para el resto del equipo.', accion: 'Terminar turno' })) salir(true) }}
                 >
                   <LogOut size={20} /> Terminar turno
                 </Boton>

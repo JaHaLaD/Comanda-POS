@@ -1,7 +1,8 @@
 import { permisosDe, puede } from '../domain/permisos'
-import type { Datos, Perfil, Permiso, PermisoAutorizacion, Usuario } from '../domain/types'
+import type { Autorizacion, Datos, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario } from '../domain/types'
 import { uid } from '../lib/id'
 import { hashPin } from '../lib/sha256'
+import { guardarPrevio, leerPrevio, vinculado } from './almacen'
 import { ahoraIso, type Fallo, type Get, type Set } from './base'
 
 const MAX_FALLOS = 5
@@ -50,9 +51,36 @@ export const sliceSesion = (set: Set, get: Get) => {
       if (e) return e
       entrar(usuarioId)
     },
+    /** El PIN ya fue validado por la capa de nube. Con turno del servidor, reemplaza al local. */
+    entrarVerificado(usuarioId: string, turno?: Turno): void {
+      if (turno && !get().turnos.some((t) => t.id === turno.id))
+        set((s) => {
+          for (const t of s.turnos) if (t.usuarioId === usuarioId && !t.fin) t.fin = turno.inicio
+          s.turnos.unshift(turno)
+        })
+      entrar(usuarioId)
+    },
+    registrarAutorizacion: (a: Autorizacion) => set((s) => void s.autorizaciones.unshift(a)),
+    marcarRevisada: (id: string) =>
+      set((s) => {
+        const a = s.autorizaciones.find((x) => x.id === id)
+        if (a) a.revisadaPor = s.usuarioId ?? undefined
+      }),
+    aplicarEquipo: (usuarios: Usuario[], perfiles: Perfil[]) =>
+      set((s) => {
+        s.usuarios = usuarios
+        s.perfiles = perfiles
+        s.config.modoPruebas = false
+      }),
+    prepararVinculo: () => guardarPrevio(JSON.stringify({ usuarios: get().usuarios, perfiles: get().perfiles })),
+    restaurarEquipoLocal() {
+      const previo = leerPrevio()
+      if (previo) set((s) => void Object.assign(s, JSON.parse(previo) as Pick<Datos, 'usuarios' | 'perfiles'>))
+      guardarPrevio(null)
+    },
     /** Cambio directo de perfil, solo disponible con el modo de pruebas activo. */
     cambiarPerfilPrueba(usuarioId: string): Fallo {
-      if (!get().config.modoPruebas) return 'El modo de pruebas está desactivado.'
+      if (!get().config.modoPruebas || vinculado()) return 'El modo de pruebas está desactivado.'
       entrar(usuarioId)
     },
     bloquear: () => set((s) => { s.usuarioId = null; s.edicionPlano = null }),

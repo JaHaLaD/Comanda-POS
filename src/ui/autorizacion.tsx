@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { create } from 'zustand'
 import { NOMBRE_AUTORIZACION, puede } from '../domain/permisos'
 import type { PermisoAutorizacion } from '../domain/types'
+import { autorizar } from '../nube/equipo'
 import { clp } from '../lib/formato'
 import { nombreUsuario, useStore } from '../store'
 import { Chip, Modal } from './kit'
@@ -42,8 +43,8 @@ function Dialogo({ permiso, detalle, monto, resolver }: Solicitud & { resolver: 
       {quien ? (
         <PinPad
           key={quien}
-          onCompleto={(pin) => {
-            const r = estado.autorizar({ permiso, detalle, monto }, quien, pin)
+          onCompleto={async (pin) => {
+            const r = await autorizar({ permiso, detalle, monto }, quien, pin)
             if ('error' in r) return r.error
             terminar(r.id)
           }}

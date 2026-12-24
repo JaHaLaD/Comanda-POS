@@ -1,7 +1,8 @@
 import { UserPlus } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PERMISOS, permisosDe } from '../../domain/permisos'
 import type { Perfil, Permiso, Usuario } from '../../domain/types'
+import { guardarPerfil, guardarPersona, refrescarEquipo } from '../../nube/equipo'
 import { plural } from '../../lib/formato'
 import { useStore } from '../../store'
 import { resultado } from '../../ui/avisos'
@@ -9,6 +10,7 @@ import { Boton, Campo, Interruptor, Lista, Modal, Pagina, Panel } from '../../ui
 
 export function Equipo() {
   const s = useStore()
+  useEffect(() => { void refrescarEquipo() }, [])
   const [usuario, setUsuario] = useState<Usuario | 'nuevo' | null>(null)
   const [perfil, setPerfil] = useState<Perfil | null>(null)
   return (
@@ -20,7 +22,7 @@ export function Equipo() {
               <li key={u.id}>
                 <button type="button" onClick={() => setUsuario(u)} className={`flex min-h-16 w-full items-center gap-3 text-left ${u.activo ? '' : 'opacity-50'}`}>
                   <span className="cifra w-10 text-lg font-extrabold">{u.id}</span>
-                  <span className="flex-1"><strong className="block">{u.nombre}</strong><span className="text-sm text-tinta2">{s.perfiles.find((p) => p.id === u.perfilId)?.nombre}{u.permisosPropios && ' · permisos propios'}{!u.activo && ' · inactivo'}</span></span>
+                  <span className="flex-1"><strong className="block">{u.nombre}</strong><span className="text-sm text-tinta2">{s.perfiles.find((p) => p.id === u.perfilId)?.nombre}{u.permisosPropios && ' · permisos propios'}{!u.activo && ' · inactivo'}{u.sinPin && <strong className="text-peligro"> · falta su PIN</strong>}</span></span>
                   {s.turnos.some((t) => t.usuarioId === u.id && !t.fin) && <span className="text-sm font-semibold text-libre-tx">En turno</span>}
                 </button>
               </li>
@@ -63,11 +65,18 @@ function EditorPermisos({ valor, onCambio }: { valor: Permiso[]; onCambio: (p: P
 }
 
 function FichaUsuario({ usuario, onCerrar }: { usuario?: Usuario; onCerrar: () => void }) {
-  const { perfiles, guardarUsuario } = useStore()
+  const { perfiles } = useStore()
+  const [ocupado, setOcupado] = useState(false)
+  const guardar = async () => {
+    setOcupado(true)
+    const e = await guardarPersona({ ...u, id: usuario?.id, pin: u.pin || undefined })
+    setOcupado(false)
+    if (resultado(e, 'Persona guardada')) onCerrar()
+  }
   const [u, setU] = useState({ nombre: usuario?.nombre ?? '', perfilId: usuario?.perfilId ?? 'garzon', activo: usuario?.activo ?? true, permisosPropios: usuario?.permisosPropios, pin: '' })
   const dePerfil = perfiles.find((p) => p.id === u.perfilId)?.permisos ?? []
   return (
-    <Modal titulo={usuario ? `${usuario.nombre} ${usuario.id}` : 'Agregar persona'} bajada={usuario ? undefined : 'Recibirá el siguiente ID disponible.'} onCerrar={onCerrar} pie={<Boton className="w-full" onClick={() => resultado(guardarUsuario({ ...u, id: usuario?.id, pin: u.pin || undefined }), 'Persona guardada') && onCerrar()}>Guardar persona</Boton>}>
+    <Modal titulo={usuario ? `${usuario.nombre} ${usuario.id}` : 'Agregar persona'} bajada={usuario ? undefined : 'Recibirá el siguiente ID disponible.'} onCerrar={onCerrar} pie={<Boton className="w-full" disabled={ocupado} onClick={guardar}>{ocupado ? 'Guardando…' : 'Guardar persona'}</Boton>}>
       <div className="space-y-4">
         <Campo etiqueta="Nombre" value={u.nombre} onChange={(e) => setU({ ...u, nombre: e.target.value })} />
         <Lista etiqueta="Perfil" value={u.perfilId} onChange={(e) => setU({ ...u, perfilId: e.target.value })}>{perfiles.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</Lista>
@@ -81,10 +90,9 @@ function FichaUsuario({ usuario, onCerrar }: { usuario?: Usuario; onCerrar: () =
 }
 
 function FichaPerfil({ inicial, onCerrar }: { inicial: Perfil; onCerrar: () => void }) {
-  const guardarPerfil = useStore((s) => s.guardarPerfil)
   const [p, setP] = useState(inicial)
   return (
-    <Modal titulo={`Perfil ${inicial.nombre}`} onCerrar={onCerrar} pie={<Boton className="w-full" onClick={() => resultado(guardarPerfil(p), 'Perfil guardado') && onCerrar()}>Guardar perfil</Boton>}>
+    <Modal titulo={`Perfil ${inicial.nombre}`} onCerrar={onCerrar} pie={<Boton className="w-full" onClick={async () => { if (resultado(await guardarPerfil(p), 'Perfil guardado')) onCerrar() }}>Guardar perfil</Boton>}>
       <Campo etiqueta="Nombre" value={p.nombre} onChange={(e) => setP({ ...p, nombre: e.target.value })} />
       <div className="mt-3"><Interruptor titulo="Vista simple" detalle="Pantalla sin menú lateral ni herramientas técnicas, con botones grandes." activo={p.vistaSimple} onCambio={(vistaSimple) => setP({ ...p, vistaSimple })} /></div>
       <EditorPermisos valor={p.permisos} onCambio={(permisos) => setP({ ...p, permisos })} />

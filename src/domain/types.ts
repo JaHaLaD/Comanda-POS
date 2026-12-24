@@ -60,6 +60,8 @@ export interface Usuario {
   perfilId: string
   pinHash: string
   sal: string
+  /** Equipo vinculado: el servidor aún no tiene un PIN para esta persona. */
+  sinPin?: boolean
   activo: boolean
   /** Si existe, reemplaza los permisos del perfil. */
   permisosPropios?: Permiso[]
@@ -82,6 +84,9 @@ export interface Autorizacion {
   apruebaId: string
   resultado: 'aprobada' | 'rechazada'
   usada: boolean
+  /** Aprobada con la verificación temporal del equipo, sin internet. */
+  sinConexion?: boolean
+  revisadaPor?: string
 }
 
 export interface Estacion {

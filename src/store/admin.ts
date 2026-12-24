@@ -3,6 +3,7 @@ import { abierta } from '../domain/mesas'
 import { CENTRAL, migrarBodegas } from '../domain/stock'
 import type { Categoria, Config, Datos, Insumo, Producto, Promocion } from '../domain/types'
 import { uid } from '../lib/id'
+import { vinculado } from './almacen'
 import { ahoraIso, autorizacionValida, cajaAbierta, usarAutorizacion, type Fallo, type Get, type Set } from './base'
 import { datosDePrueba } from './seed'
 
@@ -151,15 +152,26 @@ export const sliceAdmin = (set: Set, get: Get) => ({
     set((d) => void Object.assign(cajaAbierta(d)!, { cerradaEn: ahoraIso(), cerradaPor: d.usuarioId, contado, esperado }))
   },
 
-  reiniciarDatos: () => set((s) => void Object.assign(s, datosDePrueba())),
+  /** Con el equipo vinculado, las personas y sus permisos son los del servidor y no se tocan. */
+  reiniciarDatos: () =>
+    set((s) => {
+      const { usuarios, perfiles } = s
+      Object.assign(s, datosDePrueba())
+      if (vinculado()) { Object.assign(s, { usuarios, perfiles }); s.config.modoPruebas = false }
+    }),
   importarDatos(json: string): Fallo {
     try {
       const d = JSON.parse(json) as Partial<Datos>
       const base = datosDePrueba()
       for (const k of Object.keys(base) as (keyof Datos)[])
         if (d[k] === undefined || Array.isArray(d[k]) !== Array.isArray(base[k])) return 'El archivo no es un respaldo de Comanda.'
+      // Un respaldo hecho en un equipo vinculado no trae PIN: cargarlo tal cual dejaría a todos afuera.
+      const conservar = vinculado() || !d.usuarios!.some((u) => u.pinHash)
       set((s) => {
+        const { usuarios, perfiles } = s
         for (const k of Object.keys(base) as (keyof Datos)[]) (s as unknown as Record<string, unknown>)[k] = d[k]
+        if (conservar) Object.assign(s, { usuarios, perfiles })
+        if (vinculado()) s.config.modoPruebas = false
         s.usuarioId = null
       })
     } catch {

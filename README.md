@@ -63,15 +63,21 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 - **Venta rápida.** No abre mesa: la comanda sale al pagar, dividida por estación.
 - **Imprimir al enviar.** Es una preferencia de cada equipo (Configuración → Este equipo), no del local.
 
-## Pasar a Supabase
+## Nube (Supabase)
 
-`src/store/almacen.ts` es el único punto que toca `localStorage`. Los arreglos de `Datos` (`src/domain/types.ts`) ya están normalizados por `id` y con fechas ISO, uno por futura tabla.
+`supabase/01_base.sql` crea las tablas, la seguridad y las funciones. Se pega completo en el SQL Editor, después de crear la cuenta de los equipos en Authentication → Users, y se puede ejecutar más de una vez.
 
-Reemplazar `almacen` basta para respaldar el estado en la nube. Para que varios dispositivos trabajen a la vez, las acciones del store deben escribir por fila y escuchar Realtime.
+- **Vincular.** Configuración → Nube, con la cuenta de los equipos. La primera vez crea el local; el resto del equipo queda sin PIN hasta que se le asigne.
+- **PIN.** Con el equipo vinculado los valida el servidor (bcrypt, bloqueo creciente cada cinco fallos). Los hash viven en el esquema `privado`, que la API no publica.
+- **Escritura.** Nadie escribe directo en las tablas: solo las funciones, que revisan la sesión y los permisos.
+- **Sin internet.** Entra o aprueba quien ya usó su PIN en ese equipo durante el turno (máximo 12 h). Lo aprobado queda «por revisar» en Autorizaciones, solo en ese equipo.
+- **Código.** `src/nube/equipo.ts` es la única puerta para verificar un PIN; sin vincular, usa el store local.
+
+`supabase/pruebas/correr.sh` prueba todo en un PostgreSQL temporal.
 
 ## Límites de esta fase
 
 - **Un dispositivo, una base de datos.** Las pestañas del mismo navegador se sincronizan; dos tablets distintas, no.
 - **SII.** La opción deja las boletas en cola, pero no se emite nada hasta conectar un proveedor certificado.
-- **PIN.** Se guardan con hash y sal, y se bloquean 30 s tras cinco fallos. Aun así, quien tenga acceso al navegador puede leer o alterar los datos: la seguridad real llega con el servidor.
+- **Datos locales.** Mesas, pedidos, carta y caja siguen en el navegador, aunque el equipo esté vinculado: quien tenga acceso al navegador puede leerlos o alterarlos.
 - **Impresión.** Usa el diálogo del navegador, que pide confirmar cada vez; no hay conexión directa con impresoras térmicas.

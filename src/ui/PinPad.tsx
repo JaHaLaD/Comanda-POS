@@ -2,10 +2,13 @@ import { Delete } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 /** Teclado de 6 dígitos. onCompleto devuelve el error a mostrar, o undefined si el PIN fue aceptado. */
-export function PinPad({ onCompleto }: { onCompleto: (pin: string) => string | undefined }) {
+export function PinPad({ onCompleto }: { onCompleto: (pin: string) => string | undefined | Promise<string | undefined> }) {
   const [pin, setPin] = useState('')
   const [error, setError] = useState<string>()
   const actual = useRef('')
+  const [esperando, setEsperando] = useState(false)
+  const vivo = useRef(true)
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false } }, [])
 
   const pulsar = (d: string) => {
     if (actual.current.length >= 6) return
@@ -15,13 +18,18 @@ export function PinPad({ onCompleto }: { onCompleto: (pin: string) => string | u
     if (actual.current.length < 6) return
     const completo = actual.current
     // Deja ver el sexto punto antes de responder.
-    setTimeout(() => {
+    setTimeout(async () => {
+      setEsperando(true)
+      const e = await Promise.resolve(onCompleto(completo)).catch(() => 'No se pudo comprobar el PIN. Intenta de nuevo.')
+      if (!vivo.current) return
+      setEsperando(false)
       actual.current = ''
       setPin('')
-      setError(onCompleto(completo))
+      setError(e)
     }, 90)
   }
   const borrar = () => {
+    if (actual.current.length >= 6) return
     actual.current = actual.current.slice(0, -1)
     setPin(actual.current)
   }
@@ -41,7 +49,7 @@ export function PinPad({ onCompleto }: { onCompleto: (pin: string) => string | u
           <span key={i} className={`size-4 rounded-full border-2 ${i < pin.length ? 'border-tinta bg-tinta' : 'border-tinta2'}`} />
         ))}
       </div>
-      <p role="alert" className="mb-2 min-h-6 text-center text-sm font-semibold text-peligro">{error}</p>
+      <p role="alert" className="mb-2 min-h-6 text-center text-sm font-semibold text-peligro">{esperando ? <span className="text-tinta2">Comprobando…</span> : error}</p>
       <div className="grid grid-cols-3 gap-2">
         {[...'123456789'].map((d) => <Tecla key={d} onClick={() => pulsar(d)}>{d}</Tecla>)}
         <span />

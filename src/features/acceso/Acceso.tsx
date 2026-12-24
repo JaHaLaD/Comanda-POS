@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { entrar, refrescarEquipo } from '../../nube/equipo'
 import { hora } from '../../lib/formato'
 import { useStore } from '../../store'
 import { PIN_PRUEBA } from '../../store/seed'
@@ -9,8 +10,9 @@ import { PinPad } from '../../ui/PinPad'
 
 export function Acceso() {
   useTema()
-  const { usuarios, perfiles, turnos, config, iniciarTurno } = useStore()
+  const { usuarios, perfiles, turnos, config } = useStore()
   const [id, setId] = useState<string | null>(null)
+  useEffect(() => { void refrescarEquipo() }, [])
   const elegido = usuarios.find((u) => u.id === id)
   const turno = (u: string) => turnos.find((t) => t.usuarioId === u && !t.fin)
 
@@ -29,7 +31,7 @@ export function Acceso() {
             <Boton variante="suave" tam="sm" onClick={() => setId(null)}><ArrowLeft size={18} /> Elegir otra persona</Boton>
             <h1 className="mt-4 text-center text-xl">{turno(elegido.id) ? 'Hola de nuevo' : 'Iniciar turno'}, {elegido.nombre.split(' ')[0]}</h1>
             <p className="mb-2 text-center text-tinta2">{turno(elegido.id) ? `Turno iniciado a las ${hora(turno(elegido.id)!.inicio)}` : 'Ingresa tu PIN de 6 dígitos'}</p>
-            <PinPad key={elegido.id} onCompleto={(pin) => iniciarTurno(elegido.id, pin)} />
+            <PinPad key={elegido.id} onCompleto={(pin) => entrar(elegido.id, pin)} />
           </div>
         ) : (
           <div className="pb-8">
