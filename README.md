@@ -61,7 +61,7 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 - **Comandas.** Un ticket por estación, en 40 columnas (80 mm). `src/domain/ticket.ts` define el formato; la pantalla de Producción y el papel usan los mismos datos.
 - **Mensajes a estación.** Solo se habilitan las estaciones con productos nuevos en el pedido. Se guardan en la cuenta hasta enviar o cobrar.
 - **Venta rápida.** No abre mesa: la comanda sale al pagar, dividida por estación.
-- **Imprimir al enviar.** Es una preferencia de cada equipo (Configuración → Este equipo), no del local.
+- **Imprimir al enviar.** Es una preferencia de cada equipo (Configuración → Impresión), no del local.
 
 ## Nube (Supabase)
 
