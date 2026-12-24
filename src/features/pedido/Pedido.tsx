@@ -1,0 +1,183 @@
+import { ArrowLeft, BellRing, ChevronUp, Receipt, Search, Trash2, UserPlus, X } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { activos, borradores, destinoDe, sumar, unidades, vigentes } from '../../domain/cuenta'
+import { grupoDe, nombreGrupo } from '../../domain/mesas'
+import { precioVigente } from '../../domain/promos'
+import { porciones } from '../../domain/stock'
+import type { Cuenta, Producto } from '../../domain/types'
+import { clp, normalizar, plural } from '../../lib/formato'
+import { usePuede, useStore } from '../../store'
+import { confirmar, resultado } from '../../ui/avisos'
+import { ir, useAhora } from '../../ui/hooks'
+import { Boton, BotonIcono, Chip, Modal, Vacio } from '../../ui/kit'
+import { Comensales } from './Comensales'
+import { Modificadores } from './Modificadores'
+import { VerPedido } from './VerPedido'
+
+const VOLVER = { mesa: 'mesas', mostrador: 'venta', delivery: 'pedidos', retiro: 'pedidos', habitacion: 'pedidos' }
+
+export function Pedido({ cuenta }: { cuenta: Cuenta }) {
+  const s = useStore()
+  const puede = usePuede()
+  const ahora = useAhora()
+  const [comensal, setComensal] = useState<string | null>(null)
+  const [categoria, setCategoria] = useState('todas')
+  const [texto, setTexto] = useState('')
+  const [buscando, setBuscando] = useState(false)
+  const [armando, setArmando] = useState<Producto | null>(null)
+  const [ver, setVer] = useState(false)
+  const [gestionar, setGestionar] = useState(false)
+  const [servir, setServir] = useState(false)
+  const [notas, setNotas] = useState<Record<string, string>>({})
+  const buscador = useRef<HTMLInputElement>(null)
+
+  const mesa = s.mesas.find((m) => m.id === cuenta.mesaId)
+  const titulo = destinoDe(cuenta, mesa && nombreGrupo(grupoDe(mesa, s.mesas)))
+  const esMesa = cuenta.canal === 'mesa'
+  const gente = activos(cuenta)
+  const elegido = gente.some((c) => c.id === comensal) ? comensal : null
+  const nuevos = borradores(cuenta)
+  const lineas = vigentes(cuenta)
+  const listos = s.comandas.filter((k) => k.cuentaId === cuenta.id).flatMap((k) => k.items).filter((i) => i.estado === 'listo')
+
+  const productos = useMemo(() => {
+    const q = normalizar(texto.trim())
+    return s.productos.filter((p) => p.activo && (q ? normalizar(`${p.nombre} ${p.descripcion ?? ''}`).includes(q) : categoria === 'todas' || p.categoriaId === categoria))
+  }, [s.productos, texto, categoria])
+  const grupos = s.categorias.map((c) => ({ c, ps: productos.filter((p) => p.categoriaId === c.id) })).filter((g) => g.ps.length)
+
+  const tocar = (p: Producto) => {
+    if (p.pasos.length) return setArmando(p)
+    resultado(s.agregarProducto(cuenta.id, p, { comensalId: elegido }))
+  }
+  const liberar = async () => {
+    if (await confirmar({ titulo: esMesa ? '¿Liberar la mesa?' : '¿Descartar el pedido?', detalle: 'No tiene consumos enviados.', accion: esMesa ? 'Liberar mesa' : 'Descartar', peligro: true })) {
+      s.descartarBorradores(cuenta.id)
+      if (resultado(s.cerrarCuenta(cuenta.id))) ir(VOLVER[cuenta.canal])
+    }
+  }
+
+  if (cuenta.estado === 'cerrada' || cuenta.estado === 'anulada')
+    return <div className="p-6"><Vacio accion={<Boton onClick={() => ir(VOLVER[cuenta.canal])}>Volver</Boton>}>Esta cuenta ya está cerrada.</Vacio></div>
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <header className="z-10 shrink-0 border-b border-linea bg-panel">
+        <div className="flex items-center gap-2 p-2 sm:px-4">
+          <BotonIcono titulo="Volver" onClick={() => ir(VOLVER[cuenta.canal])}><ArrowLeft /></BotonIcono>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-xl leading-tight">{titulo}</h1>
+            <p className="truncate text-sm text-tinta2">{esMesa ? plural(gente.length, 'comensal', 'comensales') : (cuenta.cliente?.direccion ?? `Pedido #${cuenta.folio}`)}{cuenta.estado === 'pidiendo_cuenta' && ' · pidió la cuenta'}</p>
+          </div>
+          {!lineas.some((l) => l.estado === 'comandada') && <BotonIcono titulo={esMesa ? 'Liberar mesa' : 'Descartar pedido'} onClick={liberar}><Trash2 size={21} /></BotonIcono>}
+          {lineas.some((l) => l.estado === 'comandada') && (
+            <Boton variante="cuenta" tam="sm" onClick={() => ir(`cobro/${cuenta.id}`)}><Receipt size={18} /> {puede('cobrar') ? 'Cobrar' : 'Cuenta'}</Boton>
+          )}
+        </div>
+        {esMesa && (
+          <div className="sin-barra flex gap-2 overflow-x-auto px-3 pb-2 sm:px-4" role="group" aria-label="¿Para quién es?">
+            <Chip activo={!elegido} onClick={() => setComensal(null)}>Todos / Compartido</Chip>
+            {gente.map((c) => <Chip key={c.id} activo={elegido === c.id} onClick={() => setComensal(c.id)}>{c.nombre}</Chip>)}
+            <Chip onClick={() => setGestionar(true)} aria-label="Sumar o retirar comensales"><UserPlus size={19} /></Chip>
+          </div>
+        )}
+        <div className="sin-barra flex gap-1 overflow-x-auto border-t border-linea px-3 sm:px-4" role="group" aria-label="Categorías">
+          {[{ id: 'todas', nombre: 'Toda la carta' }, ...s.categorias].map((c) => (
+            <button
+              key={c.id} type="button" aria-pressed={!texto && categoria === c.id} onClick={() => { setCategoria(c.id); setTexto('') }}
+              className={`min-h-12 border-b-4 px-3 font-semibold whitespace-nowrap ${!texto && categoria === c.id ? 'border-tinta' : 'border-transparent text-tinta2'}`}
+            >
+              {c.nombre}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <main className="min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-24 sm:px-4">
+        {listos.length > 0 && (
+          <button type="button" onClick={() => setServir(true)} className="mb-3 flex min-h-12 w-full items-center gap-2 rounded-xl border-2 border-libre-borde bg-libre px-4 font-bold text-libre-tx">
+            <BellRing size={20} /> {plural(listos.length, 'plato listo', 'platos listos')} para servir
+          </button>
+        )}
+        {grupos.map(({ c, ps }) => (
+          <section key={c.id} className="mb-5">
+            <h2 className="mb-2">{c.nombre}</h2>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {ps.map((p) => {
+                const { precio, promo } = precioVigente(p, s.promociones, ahora)
+                const quedan = porciones(p, s.insumos, s.config.bodega)
+                const agotado = quedan <= 0
+                const bloqueado = agotado && s.config.stockCero === 'bloquear'
+                const enPedido = unidades(nuevos.filter((l) => l.productoId === p.id))
+                return (
+                  <button
+                    key={p.id} type="button" disabled={bloqueado} onClick={() => tocar(p)}
+                    className={`relative flex min-h-28 flex-col rounded-2xl border-2 bg-panel p-3 text-left transition active:scale-[.97] disabled:bg-transparent disabled:text-tinta2 ${enPedido ? 'border-tinta' : 'border-transparent disabled:border-linea'}`}
+                  >
+                    <span className={`leading-snug font-bold ${enPedido ? 'pr-8' : ''}`}>{p.nombre}</span>
+                    {p.descripcion && <span className="mt-0.5 line-clamp-2 text-xs text-tinta2">{p.descripcion}</span>}
+                    {promo && <span className="mt-1 self-start rounded-md bg-ocupada px-1.5 py-0.5 text-xs font-bold text-ocupada-tx">{promo.tipo === '2x1' ? '2x1 ahora' : promo.nombre}</span>}
+                    <span className="mt-auto flex w-full items-end justify-between gap-1 pt-2">
+                      <span className="cifra text-lg font-extrabold">{promo && precio !== p.precio && <s className="mr-1.5 text-sm font-medium text-tinta2">{clp(p.precio)}</s>}{clp(precio)}</span>
+                      {(agotado || quedan <= 5) && <span className={`text-xs font-bold ${agotado ? 'text-peligro' : 'text-tinta2'}`}>{bloqueado ? 'Agotado' : agotado ? 'Sin stock' : `Quedan ${quedan}`}</span>}
+                    </span>
+                    {enPedido > 0 && <span className="cifra absolute top-2 right-2 grid min-w-8 place-items-center rounded-full bg-accion px-2 py-1 text-sm font-bold text-accion-tx">{enPedido}</span>}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        ))}
+        {!grupos.length && <Vacio>{texto ? `Nada en la carta coincide con «${texto}».` : 'Esta categoría no tiene productos.'}</Vacio>}
+      </main>
+
+      <div className="relative z-10 shrink-0">
+        <div className={`absolute right-3 bottom-full mb-3 sm:right-4 ${buscando ? 'left-3 sm:left-auto sm:w-96' : ''}`}>
+          {buscando ? (
+            <div className="flex items-center rounded-2xl border-2 border-tinta bg-panel shadow-xl">
+              <Search className="ml-3 shrink-0" size={20} />
+              <input
+                ref={buscador} autoFocus type="search" enterKeyHint="search" aria-label="Buscar en la carta" placeholder="Buscar en la carta" value={texto} onChange={(e) => setTexto(e.target.value)}
+                className="min-h-13 min-w-0 flex-1 bg-transparent px-3 outline-none [&::-webkit-search-cancel-button]:hidden"
+              />
+              <BotonIcono titulo="Cerrar búsqueda" onClick={() => { setBuscando(false); setTexto('') }}><X /></BotonIcono>
+            </div>
+          ) : (
+            <button type="button" onClick={() => setBuscando(true)} className="flex min-h-14 items-center gap-2 rounded-2xl border-2 border-linea bg-panel px-5 font-bold shadow-xl active:scale-95"><Search size={20} /> Buscar</button>
+          )}
+        </div>
+        <div className="flex items-center gap-3 border-t border-linea bg-panel p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-4">
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="cifra text-2xl font-extrabold">{clp(sumar(lineas))}</p>
+            <p className="cifra text-sm text-tinta2">{plural(unidades(lineas), 'ítem', 'ítems')}{nuevos.length > 0 && <strong className="text-tinta"> · {unidades(nuevos)} por enviar</strong>}</p>
+          </div>
+          <Boton tam="lg" disabled={!lineas.length} onClick={() => setVer(true)}>Ver Pedido <ChevronUp /></Boton>
+        </div>
+      </div>
+
+      {armando && (
+        <Modificadores
+          producto={armando} para={esMesa ? (gente.find((c) => c.id === elegido)?.nombre ?? 'Compartido') : undefined} onCerrar={() => setArmando(null)}
+          onListo={(o) => { if (resultado(s.agregarProducto(cuenta.id, armando, { ...o, comensalId: elegido }))) setArmando(null) }}
+        />
+      )}
+      {ver && <VerPedido cuenta={cuenta} titulo={titulo} notas={notas} setNotas={setNotas} onCerrar={() => setVer(false)} onEnviado={() => { setVer(false); setNotas({}); ir(VOLVER[cuenta.canal]) }} />}
+      {gestionar && <Comensales cuenta={cuenta} onCerrar={() => setGestionar(false)} />}
+      {servir && listos.length > 0 && (
+        <Modal
+          titulo="Listos para servir" onCerrar={() => setServir(false)} ancho="max-w-md"
+          pie={<Boton className="w-full" tam="lg" onClick={() => { s.marcarItems(listos.map((i) => i.id), 'entregado'); setServir(false) }}>Ya los entregué todos</Boton>}
+        >
+          <ul className="space-y-2">
+            {listos.map((i) => (
+              <li key={i.id} className="flex items-center gap-3 rounded-xl bg-suave p-3">
+                <span className="min-w-0 flex-1"><strong className="cifra">{i.cantidad} × {i.nombre}</strong><span className="block text-sm text-tinta2">{i.comensal}</span></span>
+                <Boton tam="sm" variante="borde" onClick={() => s.marcarItems([i.id], 'entregado')}>Entregado</Boton>
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,381 @@
+/** Todas las fechas son ISO 8601 y todos los montos son pesos chilenos enteros. */
+
+export type Canal = 'mesa' | 'mostrador' | 'delivery' | 'retiro' | 'habitacion'
+export type TipoLocal = 'bar' | 'cafeteria' | 'restobar' | 'restaurante' | 'hotel'
+
+export interface Config {
+  nombreLocal: string
+  tipo: TipoLocal
+  aforoMaximo: number
+  canales: Record<Canal, boolean>
+  bodega: 'unica' | 'multi'
+  stockCero: 'bloquear' | 'advertir'
+  apertura: 'directa' | 'comensales'
+  propinas: 'comun' | 'individual'
+  comprobantes: 'interno' | 'sii'
+  /** HH:mm. Lo vendido antes de esta hora pertenece a la jornada anterior. */
+  horaCorte: string
+  minutosAlerta: number
+  reservaAntelacionMin: number
+  reservaToleranciaMin: number
+  propinaPct: number
+  /** Permite cambiar de perfil desde el encabezado sin PIN. */
+  modoPruebas: boolean
+}
+
+export type Permiso =
+  | 'mesas'
+  | 'venta_rapida'
+  | 'pedidos'
+  | 'cobrar'
+  | 'caja'
+  | 'produccion'
+  | 'reservas'
+  | 'promos'
+  | 'carta'
+  | 'inventario'
+  | 'equipo'
+  | 'auditoria'
+  | 'configurar'
+  | 'aut_anular'
+  | 'aut_descuento'
+  | 'aut_consumo_personal'
+  | 'aut_editar_plano'
+  | 'aut_retiro'
+
+export type PermisoAutorizacion = Extract<Permiso, `aut_${string}`>
+
+export interface Perfil {
+  id: string
+  nombre: string
+  permisos: Permiso[]
+  /** Interfaz «Cero Estrés»: solo mesas y pedidos, sin herramientas técnicas. */
+  vistaSimple: boolean
+}
+
+export interface Usuario {
+  /** Identificador visible, p. ej. «#04». */
+  id: string
+  nombre: string
+  perfilId: string
+  pinHash: string
+  sal: string
+  activo: boolean
+  /** Si existe, reemplaza los permisos del perfil. */
+  permisosPropios?: Permiso[]
+}
+
+export interface Turno {
+  id: string
+  usuarioId: string
+  inicio: string
+  fin?: string
+}
+
+export interface Autorizacion {
+  id: string
+  fecha: string
+  permiso: PermisoAutorizacion
+  detalle: string
+  monto?: number
+  solicitaId: string
+  apruebaId: string
+  resultado: 'aprobada' | 'rechazada'
+  usada: boolean
+}
+
+export interface Estacion {
+  id: string
+  nombre: string
+}
+
+export interface Insumo {
+  id: string
+  nombre: string
+  unidad: 'g' | 'ml' | 'un'
+  /** Costo por unidad de medida. */
+  costo: number
+  minimo: number
+  /** Clave: 'central' o id de estación. */
+  stock: Record<string, number>
+}
+
+export interface ItemReceta {
+  insumoId: string
+  cantidad: number
+}
+
+export interface Componente {
+  id: string
+  nombre: string
+  estacionId: string
+  receta: ItemReceta[]
+}
+
+export interface Opcion {
+  id: string
+  nombre: string
+  precio: number
+  insumoId?: string
+  cantidad?: number
+}
+
+export interface Paso {
+  id: string
+  titulo: string
+  obligatorio: boolean
+  /** Máximo de opciones elegibles. */
+  max: number
+  opciones: Opcion[]
+  /** El paso aparece solo si se eligió esta opción en un paso anterior. */
+  dependeDe?: { pasoId: string; opcionId: string }
+  /** Si existe, el modificador se imprime solo en la estación de ese componente. */
+  componenteId?: string
+}
+
+export interface Categoria {
+  id: string
+  nombre: string
+}
+
+export interface Producto {
+  id: string
+  nombre: string
+  descripcion?: string
+  categoriaId: string
+  precio: number
+  componentes: Componente[]
+  pasos: Paso[]
+  activo: boolean
+  agotadoManual?: boolean
+}
+
+export interface Promocion {
+  id: string
+  nombre: string
+  tipo: 'porcentaje' | 'precio_fijo' | '2x1'
+  valor: number
+  /** 0 = domingo … 6 = sábado. */
+  dias: number[]
+  desde: string
+  hasta: string
+  categoriaIds: string[]
+  productoIds: string[]
+  activa: boolean
+}
+
+export interface Zona {
+  id: string
+  nombre: string
+}
+
+export interface Mesa {
+  id: string
+  nombre: string
+  zonaId: string
+  capacidad: number
+  /** Posición en el plano, en porcentaje del ancho y alto. */
+  x: number
+  y: number
+  forma: 'cuadrada' | 'redonda' | 'barra'
+  /** Id de la mesa principal cuando está unida a otra. */
+  unidaA?: string
+  /** Unida al sentar una reserva de varias mesas; se separa sola al cerrar la cuenta. */
+  unionTemporal?: boolean
+}
+
+export interface Reserva {
+  id: string
+  nombre: string
+  telefono: string
+  personas: number
+  fechaHora: string
+  mesaIds: string[]
+  nota?: string
+  estado: 'pendiente' | 'sentada' | 'cancelada' | 'no_llego'
+}
+
+export interface Comensal {
+  id: string
+  nombre: string
+  retirado?: boolean
+}
+
+export interface ModSeleccionado {
+  pasoId: string
+  titulo: string
+  opcionId: string
+  nombre: string
+  precio: number
+}
+
+export interface ConsumoInsumo {
+  insumoId: string
+  bodegaId: string
+  cantidad: number
+}
+
+export interface Linea {
+  id: string
+  productoId: string
+  nombre: string
+  cantidad: number
+  /** Precio de carta, sin modificadores. */
+  precioLista: number
+  /** Precio unitario cobrado: promoción aplicada más modificadores. */
+  precioUnit: number
+  mods: ModSeleccionado[]
+  nota?: string
+  /** null = compartido. */
+  comensalId: string | null
+  /** Reparto congelado de una línea compartida (se fija al recibir el primer pago). */
+  compartidaEntre?: string[]
+  estado: 'borrador' | 'comandada' | 'anulada'
+  promo?: { id: string; nombre: string; tipo: Promocion['tipo'] }
+  descuentoPromo: number
+  descuento: number
+  motivoDescuento?: string
+  consumoPersonal?: boolean
+  motivoAnulacion?: string
+  insumos: ConsumoInsumo[]
+  enviadaEn?: string
+}
+
+export type MetodoPago = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'habitacion'
+
+export interface Pago {
+  id: string
+  fecha: string
+  jornada: string
+  cajaId: string
+  usuarioId: string
+  metodo: MetodoPago
+  monto: number
+  propina: number
+  /** Ajuste por ley de redondeo en efectivo. */
+  redondeo: number
+  recibido?: number
+  habitacion?: string
+  etiqueta: string
+  cubre: Record<string, number>
+}
+
+export interface Subgrupo {
+  id: string
+  nombre: string
+  comensalIds: string[]
+}
+
+export interface Cliente {
+  nombre: string
+  telefono?: string
+  direccion?: string
+  habitacion?: string
+}
+
+export interface Cuenta {
+  id: string
+  folio: number
+  canal: Canal
+  mesaId?: string
+  cliente?: Cliente
+  garzonId: string
+  estado: 'abierta' | 'pidiendo_cuenta' | 'cerrada' | 'anulada'
+  comensales: Comensal[]
+  lineas: Linea[]
+  pagos: Pago[]
+  /** ahijado → padrino */
+  padrinos: Record<string, string>
+  subgrupos: Subgrupo[]
+  partes?: { total: number; pagadas: number }
+  consumoPersonalDe?: string
+  abiertaEn: string
+  ultimoPedidoEn?: string
+  cerradaEn?: string
+  /** Solo con comprobantes SII: queda en cola hasta conectar un proveedor. */
+  boleta?: 'pendiente_envio'
+}
+
+export type EstadoItem = 'pendiente' | 'preparando' | 'listo' | 'entregado' | 'anulado'
+
+export interface ItemComanda {
+  id: string
+  lineaId: string
+  estacionId: string
+  nombre: string
+  /** Nombre del combo cuando el ítem es parte de uno. */
+  parteDe?: string
+  cantidad: number
+  mods: string[]
+  nota?: string
+  comensal: string
+  estado: EstadoItem
+}
+
+export interface Comanda {
+  id: string
+  numero: number
+  cuentaId: string
+  canal: Canal
+  destino: string
+  garzonId: string
+  creadaEn: string
+  notas: Record<string, string>
+  items: ItemComanda[]
+}
+
+export interface MovimientoCaja {
+  id: string
+  fecha: string
+  tipo: 'retiro' | 'ingreso'
+  monto: number
+  motivo: string
+  usuarioId: string
+  apruebaId?: string
+}
+
+export interface Caja {
+  id: string
+  abiertaEn: string
+  abiertaPor: string
+  inicial: number
+  movimientos: MovimientoCaja[]
+  cerradaEn?: string
+  cerradaPor?: string
+  contado?: number
+  esperado?: number
+}
+
+export interface MovimientoStock {
+  id: string
+  fecha: string
+  insumoId: string
+  bodegaId: string
+  delta: number
+  motivo: string
+  usuarioId: string
+}
+
+/** Todo lo que se persiste. Cada arreglo corresponde a una futura tabla de Supabase. */
+export interface Datos {
+  config: Config
+  perfiles: Perfil[]
+  usuarios: Usuario[]
+  turnos: Turno[]
+  autorizaciones: Autorizacion[]
+  bloqueos: Record<string, { fallos: number; hasta?: string }>
+  estaciones: Estacion[]
+  insumos: Insumo[]
+  movimientosStock: MovimientoStock[]
+  categorias: Categoria[]
+  productos: Producto[]
+  promociones: Promocion[]
+  zonas: Zona[]
+  mesas: Mesa[]
+  reservas: Reserva[]
+  cuentas: Cuenta[]
+  comandas: Comanda[]
+  cajas: Caja[]
+  contadores: { cuenta: number; comanda: number }
+  vistaMesas: Record<string, 'cuadricula' | 'plano'>
+}

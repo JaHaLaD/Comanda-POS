@@ -1,0 +1,356 @@
+import {
+  activos, borradores, brutoLinea, cobrables, congelarCompartidos, crearLinea, destinoDe, participantes, saldoCuenta, saldos,
+  totalLinea, vincularPadrino,
+} from '../domain/cuenta'
+import { redondeoEfectivo, repartir } from '../domain/dinero'
+import { grupoDe, nombreGrupo } from '../domain/mesas'
+import { aplicar2x1 } from '../domain/promos'
+import { CENTRAL, consumoDe, faltantes, porciones } from '../domain/stock'
+import { jornadaDe } from '../domain/tiempo'
+import type { Canal, Cliente, Cuenta, EstadoItem, MetodoPago, ModSeleccionado, Producto } from '../domain/types'
+import { uid } from '../lib/id'
+import {
+  ahoraIso, autorizacionValida, cajaAbierta, cuentaDe, dejariaSobrepago, moverStock, MSJ_SOBREPAGO, usarAutorizacion,
+  type Base, type Fallo, type Get, type Set,
+} from './base'
+import { nuevaCuenta } from './salon'
+
+export type Descuento = { tipo: 'porcentaje' | 'monto' | 'cortesia'; valor: number; motivo: string; lineaId?: string }
+
+function enviarBorradores(s: Base, c: Cuenta, notas: Record<string, string>): void {
+  const lineas = borradores(c)
+  if (!lineas.length) return
+  const ahora = ahoraIso()
+  s.contadores.comanda++
+  const mesa = s.mesas.find((m) => m.id === c.mesaId)
+  const destino = destinoDe(c, mesa && nombreGrupo(grupoDe(mesa, s.mesas)))
+  const items = lineas.flatMap((l) => {
+    const prod = s.productos.find((p) => p.id === l.productoId)!
+    l.insumos = consumoDe(prod, l.mods, l.cantidad, s.config.bodega)
+    for (const k of l.insumos) moverStock(s, k.insumoId, k.bodegaId, -k.cantidad, `Comanda #${s.contadores.comanda}`)
+    l.estado = 'comandada'
+    l.enviadaEn = ahora
+    const comensal = c.comensales.find((x) => x.id === l.comensalId)?.nombre ?? (c.canal === 'mesa' ? 'Compartido' : '')
+    return prod.componentes.map((k) => ({
+      id: uid(), lineaId: l.id, estacionId: k.estacionId, nombre: k.nombre,
+      parteDe: prod.componentes.length > 1 ? prod.nombre : undefined, cantidad: l.cantidad,
+      mods: l.mods
+        .filter((m) => {
+          const solo = prod.pasos.find((p) => p.id === m.pasoId)?.componenteId
+          return !solo || solo === k.id
+        })
+        .map((m) => m.nombre),
+      nota: l.nota, comensal, estado: 'pendiente' as const,
+    }))
+  })
+  const usadas = new Set(items.map((i) => i.estacionId))
+  s.comandas.push({
+    id: uid(), numero: s.contadores.comanda, cuentaId: c.id, canal: c.canal, destino, garzonId: s.usuarioId ?? c.garzonId, creadaEn: ahora,
+    notas: Object.fromEntries(Object.entries(notas).filter(([k, v]) => usadas.has(k) && v.trim())), items,
+  })
+  c.ultimoPedidoEn = ahora
+  c.estado = 'abierta'
+}
+
+/** Revisa de una vez todo lo que está por enviarse. */
+function revisarEnvio(s: Base, c: Cuenta): Fallo {
+  const ls = borradores(c)
+  for (const l of ls) {
+    const p = s.productos.find((x) => x.id === l.productoId)
+    if (!p) return `«${l.nombre}» ya no está en la carta. Quítalo del pedido.`
+    if (p.agotadoManual && s.config.stockCero === 'bloquear') return `«${l.nombre}» está agotado.`
+  }
+  if (s.config.stockCero !== 'bloquear') return
+  const f = faltantes(
+    ls.flatMap((l) => consumoDe(s.productos.find((p) => p.id === l.productoId)!, l.mods, l.cantidad, s.config.bodega)), s.insumos,
+  )
+  if (f.length) return `Sin stock suficiente de: ${f.join(', ')}.`
+}
+
+export const sliceCuentas = (set: Set, get: Get) => {
+  const editar = (id: string, fn: (c: Cuenta, s: Base) => void) =>
+    set((s) => {
+      const c = cuentaDe(s, id)
+      if (c) fn(c, s)
+    })
+
+  return {
+    crearPedido(canal: Exclude<Canal, 'mesa'>, cliente?: Cliente): string {
+      let id = ''
+      set((s) => {
+        id = nuevaCuenta(s, { canal, cliente, comensales: [{ id: uid(), nombre: cliente?.nombre || 'Cliente' }] }).id
+      })
+      return id
+    },
+
+    agregarComensal: (id: string, nombre = '') =>
+      editar(id, (c) => {
+        c.comensales.push({ id: uid(), nombre: nombre.trim() || `Comensal ${c.comensales.length + 1}` })
+      }),
+    renombrarComensal: (id: string, comensalId: string, nombre: string) =>
+      editar(id, (c) => {
+        const x = c.comensales.find((k) => k.id === comensalId)
+        if (x && nombre.trim()) x.nombre = nombre.trim()
+      }),
+    retirarComensal(id: string, comensalId: string): Fallo {
+      const c = cuentaDe(get(), id)
+      if (!c) return
+      const quien = c.comensales.find((x) => x.id === comensalId)
+      if (!quien) return
+      if (activos(c).length <= 1) return 'Es la última persona en la mesa. Cobra y cierra la cuenta.'
+      const s = saldos({ ...c, comensales: c.comensales.map((x) => (x.id === comensalId ? { ...x, retirado: true } : x)) })
+      const deuda = [comensalId, ...c.comensales.filter((x) => c.padrinos[x.id] === comensalId).map((x) => x.id)]
+        .reduce((a, k) => a + (s[k] ?? 0), 0)
+      if (deuda > 0 && !c.padrinos[comensalId]) return 'deuda'
+      editar(id, (d) => {
+        for (const l of d.lineas) if (l.estado === 'borrador' && l.comensalId === comensalId) l.comensalId = null
+        const conHistoria =
+          d.lineas.some((l) => l.comensalId === comensalId || l.compartidaEntre?.includes(comensalId)) ||
+          d.pagos.some((p) => p.cubre[comensalId]) || Object.values(d.padrinos).includes(comensalId)
+        if (conHistoria) d.comensales.find((x) => x.id === comensalId)!.retirado = true
+        else {
+          d.comensales = d.comensales.filter((x) => x.id !== comensalId)
+          delete d.padrinos[comensalId]
+          for (const g of d.subgrupos) g.comensalIds = g.comensalIds.filter((x) => x !== comensalId)
+          d.subgrupos = d.subgrupos.filter((g) => g.comensalIds.length)
+        }
+      })
+    },
+
+    agregarProducto(
+      id: string, prod: Producto, o: { comensalId: string | null; cantidad?: number; mods?: ModSeleccionado[]; nota?: string },
+    ): Fallo {
+      const s = get()
+      const c = cuentaDe(s, id)
+      if (!c) return 'La cuenta ya no existe.'
+      const cantidad = o.cantidad ?? 1
+      if (s.config.stockCero === 'bloquear') {
+        const enPedido = borradores(c).filter((l) => l.productoId === prod.id).reduce((a, l) => a + l.cantidad, 0)
+        const quedan = porciones(prod, s.insumos, s.config.bodega)
+        if (quedan < enPedido + cantidad)
+          return quedan <= 0 ? `«${prod.nombre}» está agotado.` : `Solo quedan ${quedan} de «${prod.nombre}».`
+      }
+      editar(id, (d, e) => {
+        const nueva = crearLinea(prod, { ...o, cantidad }, e.promociones, new Date())
+        const igual = d.lineas.find(
+          (l) => l.estado === 'borrador' && l.productoId === prod.id && l.comensalId === nueva.comensalId && l.nota === nueva.nota &&
+            l.precioUnit === nueva.precioUnit && l.promo?.id === nueva.promo?.id && !l.descuento &&
+            l.mods.map((m) => m.pasoId + m.opcionId).join() === nueva.mods.map((m) => m.pasoId + m.opcionId).join(),
+        )
+        if (igual) igual.cantidad += cantidad
+        else d.lineas.push(nueva)
+        aplicar2x1(d.lineas)
+      })
+    },
+    cambiarCantidad(id: string, lineaId: string, delta: number): Fallo {
+      const s = get()
+      const c = cuentaDe(s, id)
+      const l = c?.lineas.find((x) => x.id === lineaId)
+      if (!c || !l || l.estado !== 'borrador') return
+      const prod = s.productos.find((p) => p.id === l.productoId)
+      if (delta > 0 && prod && s.config.stockCero === 'bloquear') {
+        const total = borradores(c).filter((x) => x.productoId === l.productoId).reduce((a, x) => a + x.cantidad, 0)
+        if (porciones(prod, s.insumos, s.config.bodega) < total + delta) return `No queda más stock de «${l.nombre}».`
+      }
+      editar(id, (d) => {
+        const k = d.lineas.find((x) => x.id === lineaId)!
+        k.cantidad += delta
+        if (k.cantidad <= 0) d.lineas = d.lineas.filter((x) => x.id !== lineaId)
+        aplicar2x1(d.lineas)
+      })
+    },
+    notaLinea: (id: string, lineaId: string, nota: string) =>
+      editar(id, (c) => {
+        const l = c.lineas.find((x) => x.id === lineaId)
+        if (l?.estado === 'borrador') l.nota = nota.trim() || undefined
+      }),
+    moverLinea(id: string, lineaId: string, comensalId: string | null): Fallo {
+      const c = cuentaDe(get(), id)
+      if (!c) return
+      const cambio = (d: Cuenta) => {
+        const l = d.lineas.find((x) => x.id === lineaId)!
+        l.comensalId = comensalId
+        l.compartidaEntre = undefined
+        if (!comensalId && d.pagos.length && l.estado === 'comandada') l.compartidaEntre = participantes(d, l)
+      }
+      if (dejariaSobrepago(c, cambio)) return MSJ_SOBREPAGO
+      editar(id, cambio)
+    },
+    descartarBorradores: (id: string) => editar(id, (c) => void (c.lineas = c.lineas.filter((l) => l.estado !== 'borrador'))),
+
+    enviarComanda(id: string, notas: Record<string, string>): Fallo {
+      const s = get()
+      const c = cuentaDe(s, id)
+      if (!c || !borradores(c).length) return 'No hay productos nuevos para enviar.'
+      const e = revisarEnvio(s, c)
+      if (e) return e
+      editar(id, (d, k) => enviarBorradores(k, d, notas))
+    },
+    pedirCuenta: (id: string, pide: boolean) => editar(id, (c) => void (c.estado = pide ? 'pidiendo_cuenta' : 'abierta')),
+
+    /** Si la estación aún no lo empieza, los insumos vuelven a bodega; si no, queda como merma. */
+    anularLinea(id: string, lineaId: string, cantidad: number, motivo: string, autId: string): Fallo {
+      const s = get()
+      if (!autorizacionValida(s, autId, 'aut_anular')) return 'Autorización no válida.'
+      const c = cuentaDe(s, id)
+      const l = c?.lineas.find((x) => x.id === lineaId)
+      if (!c || !l || l.estado !== 'comandada' || cantidad < 1 || cantidad > l.cantidad) return 'Ese plato ya no se puede anular.'
+      const anuladaId = cantidad === l.cantidad ? lineaId : uid()
+      const cambio = (d: Cuenta) => {
+        const x = d.lineas.find((k) => k.id === lineaId)!
+        if (cantidad === x.cantidad) {
+          x.estado = 'anulada'
+          x.motivoAnulacion = motivo
+          return
+        }
+        const queda = (x.cantidad - cantidad) / x.cantidad
+        const parte = (n: number) => Math.round(n * queda)
+        d.lineas.push({
+          ...x, id: anuladaId, cantidad, estado: 'anulada', motivoAnulacion: motivo,
+          descuento: x.descuento - parte(x.descuento), descuentoPromo: x.descuentoPromo - parte(x.descuentoPromo),
+          insumos: x.insumos.map((i) => ({ ...i, cantidad: i.cantidad * (1 - queda) })),
+        })
+        x.descuento = parte(x.descuento)
+        x.descuentoPromo = parte(x.descuentoPromo)
+        x.insumos = x.insumos.map((i) => ({ ...i, cantidad: i.cantidad * queda }))
+        x.cantidad -= cantidad
+      }
+      if (dejariaSobrepago(c, cambio)) return MSJ_SOBREPAGO
+      editar(id, (d, e) => {
+        usarAutorizacion(e, autId)
+        cambio(d)
+        const items = e.comandas.flatMap((k) => k.items).filter((i) => i.lineaId === lineaId)
+        const sinEmpezar = items.every((i) => i.estado === 'pendiente')
+        const an = d.lineas.find((k) => k.id === anuladaId)!
+        if (sinEmpezar) for (const i of an.insumos) moverStock(e, i.insumoId, i.bodegaId, i.cantidad, `Anulación: ${an.nombre}`)
+        for (const k of e.comandas)
+          for (const i of [...k.items]) {
+            if (i.lineaId !== lineaId) continue
+            if (anuladaId === lineaId) i.estado = 'anulado'
+            else {
+              i.cantidad -= cantidad
+              k.items.push({ ...i, id: uid(), lineaId: anuladaId, cantidad, estado: 'anulado' })
+            }
+          }
+      })
+    },
+
+    /** Sin lineaId se reparte entre todo lo pedido hasta ahora. */
+    aplicarDescuento(id: string, d: Descuento, autId: string): Fallo {
+      const s = get()
+      if (!autorizacionValida(s, autId, 'aut_descuento')) return 'Autorización no válida.'
+      const c = cuentaDe(s, id)
+      if (!c) return
+      const cambio = (k: Cuenta) => {
+        const ls = cobrables(k).filter((l) => !d.lineaId || l.id === d.lineaId)
+        const totales = ls.map(totalLinea)
+        const base = totales.reduce((a, b) => a + b, 0)
+        const monto = d.tipo === 'cortesia' ? base : d.tipo === 'monto' ? d.valor : Math.round((base * d.valor) / 100)
+        const partes = repartir(Math.min(base, monto), totales)
+        ls.forEach((l, i) => {
+          if (!partes[i]) return
+          l.descuento = Math.min(brutoLinea(l), l.descuento + partes[i])
+          l.motivoDescuento = d.tipo === 'cortesia' ? `Cortesía: ${d.motivo}` : d.motivo
+        })
+      }
+      if (dejariaSobrepago(c, cambio)) return MSJ_SOBREPAGO
+      editar(id, (k, e) => { usarAutorizacion(e, autId); cambio(k) })
+    },
+    consumoPersonal(id: string, usuarioId: string, autId: string): Fallo {
+      const s = get()
+      if (!autorizacionValida(s, autId, 'aut_consumo_personal')) return 'Autorización no válida.'
+      const c = cuentaDe(s, id)
+      if (!c) return
+      if (c.pagos.length) return 'La cuenta ya tiene pagos: no puede pasar a consumo de personal.'
+      const e = revisarEnvio(s, c)
+      if (e) return e
+      editar(id, (k, b) => {
+        usarAutorizacion(b, autId)
+        enviarBorradores(b, k, {})
+        k.lineas.forEach((l) => { if (l.estado === 'comandada') l.consumoPersonal = true })
+        k.consumoPersonalDe = usuarioId
+      })
+    },
+
+    asignarPadrino: (id: string, ahijado: string, padrino: string | null) => editar(id, (c) => vincularPadrino(c, ahijado, padrino)),
+    crearSubgrupo: (id: string, ids: string[]) =>
+      editar(id, (c) => {
+        const raices = [...new Set(ids.map((x) => c.padrinos[x] ?? x))]
+        for (const g of c.subgrupos) g.comensalIds = g.comensalIds.filter((x) => !raices.includes(x))
+        c.subgrupos = c.subgrupos.filter((g) => g.comensalIds.length)
+        const n = Math.max(0, ...c.subgrupos.map((g) => Number(/\d+$/.exec(g.nombre)?.[0] ?? 0))) + 1
+        c.subgrupos.push({ id: uid(), nombre: `Grupo ${n}`, comensalIds: raices })
+      }),
+    deshacerSubgrupo: (id: string, subgrupoId: string) =>
+      editar(id, (c) => void (c.subgrupos = c.subgrupos.filter((g) => g.id !== subgrupoId))),
+
+    registrarPago(
+      id: string,
+      p: { comensalIds?: string[]; monto: number; propina: number; metodo: MetodoPago; recibido?: number; habitacion?: string; etiqueta: string; partes?: number },
+    ): Fallo {
+      const s = get()
+      const c = cuentaDe(s, id)
+      const caja = cajaAbierta(s)
+      if (!c || c.estado === 'cerrada') return 'La cuenta ya está cerrada.'
+      if (!caja) return 'La caja está cerrada. Ábrela antes de cobrar.'
+      if (borradores(c).length) {
+        if (c.canal !== 'mostrador') return 'Hay productos sin enviar a cocina.'
+        const e = revisarEnvio(s, c)
+        if (e) return e
+      }
+      const debe = saldos(c)
+      const ids = (p.comensalIds ?? Object.keys(debe)).filter((x) => (debe[x] ?? 0) > 0)
+      const max = ids.reduce((a, x) => a + debe[x], 0)
+      if (p.monto <= 0) return 'No hay nada por cobrar.'
+      if (p.monto > max) return 'El monto supera lo que falta por pagar.'
+      if (p.propina < 0) return 'La propina no puede ser negativa.'
+      const redondeo = p.metodo === 'efectivo' ? redondeoEfectivo(p.monto + p.propina) : 0
+      if (p.metodo === 'efectivo' && p.recibido !== undefined && p.recibido < p.monto + p.propina + redondeo)
+        return 'El efectivo recibido no alcanza.'
+      const partes = repartir(p.monto, ids.map((x) => debe[x]))
+      editar(id, (d, e) => {
+        enviarBorradores(e, d, {})
+        congelarCompartidos(d)
+        const ahora = new Date()
+        d.pagos.push({
+          id: uid(), fecha: ahora.toISOString(), jornada: jornadaDe(ahora, e.config.horaCorte), cajaId: caja.id, usuarioId: e.usuarioId!,
+          metodo: p.metodo, monto: p.monto, propina: p.propina, redondeo, recibido: p.recibido, habitacion: p.habitacion, etiqueta: p.etiqueta,
+          cubre: Object.fromEntries(ids.map((x, i) => [x, partes[i]])),
+        })
+        d.partes = p.partes
+          ? { total: p.partes, pagadas: (d.partes?.total === p.partes ? d.partes.pagadas : 0) + 1 }
+          : undefined
+      })
+    },
+
+    /** Cierra y libera la mesa. Sin consumo queda anulada en vez de cerrada. */
+    cerrarCuenta(id: string): Fallo {
+      const c = cuentaDe(get(), id)
+      if (!c) return
+      if (borradores(c).length) return 'Hay productos sin enviar a cocina.'
+      if (saldoCuenta(c) > 0) return 'Todavía queda saldo por pagar.'
+      editar(id, (d, s) => {
+        d.estado = d.lineas.length ? 'cerrada' : 'anulada'
+        d.cerradaEn = ahoraIso()
+        for (const m of s.mesas) if (m.unionTemporal && m.unidaA === d.mesaId) { delete m.unidaA; delete m.unionTemporal }
+        if (s.config.comprobantes === 'sii' && d.pagos.length) d.boleta = 'pendiente_envio'
+      })
+    },
+
+    marcarItems: (itemIds: string[], estado: EstadoItem) =>
+      set((s) => {
+        for (const k of s.comandas) for (const i of k.items) if (itemIds.includes(i.id) && i.estado !== 'anulado') i.estado = estado
+      }),
+    ajustarStock: (insumoId: string, bodegaId: string, delta: number, motivo: string) =>
+      set((s) => moverStock(s, insumoId, bodegaId, delta, motivo)),
+    transferirStock(insumoId: string, desde: string, hacia: string, cantidad: number): Fallo {
+      const i = get().insumos.find((x) => x.id === insumoId)
+      if (!i || desde === hacia || cantidad <= 0) return 'Revisa las bodegas y la cantidad.'
+      if ((i.stock[desde] ?? 0) < cantidad) return 'No hay suficiente stock en la bodega de origen.'
+      set((s) => {
+        moverStock(s, insumoId, desde ?? CENTRAL, -cantidad, 'Transferencia')
+        moverStock(s, insumoId, hacia, cantidad, 'Transferencia')
+      })
+    },
+  }
+}

@@ -1,0 +1,200 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.hoisted(() => {
+  const mem = () => {
+    const m = new Map<string, string>()
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }
+  }
+  Object.assign(globalThis, { localStorage: mem(), sessionStorage: mem() })
+})
+import { borradores, saldoCuenta, saldos, totalCuenta, unidadesDePago } from '../domain/cuenta'
+import { cuentaDeMesa } from '../domain/mesas'
+import type { PermisoAutorizacion } from '../domain/types'
+import { efectivoEsperado } from './admin'
+import { useStore } from './index'
+
+const S = () => useStore.getState()
+const PIN = '123456'
+const prod = (id: string) => S().productos.find((p) => p.id === id)!
+const stock = (id: string) => S().insumos.find((i) => i.id === id)!.stock
+const aut = (permiso: PermisoAutorizacion, quien = '#02') => {
+  const r = S().autorizar({ permiso, detalle: 'prueba' }, quien, PIN)
+  if ('error' in r) throw new Error(r.error)
+  return r.id
+}
+const abrir = (mesa: string, ...n: string[]) => {
+  const r = S().abrirMesa(mesa, n)
+  if ('error' in r) throw new Error(r.error)
+  return r.id
+}
+const cuenta = (id: string) => S().cuentas.find((c) => c.id === id)!
+
+beforeEach(() => {
+  S().reiniciarDatos()
+  useStore.setState({ promociones: [] })
+  expect(S().iniciarTurno('#04', PIN)).toBeUndefined()
+})
+
+describe('PIN y autorizaciones', () => {
+  it('exige el PIN correcto y bloquea tras cinco fallos', () => {
+    for (let i = 0; i < 4; i++) expect(S().iniciarTurno('#03', '000000')).toMatch(/PIN incorrecto/)
+    expect(S().iniciarTurno('#03', '000000')).toMatch(/Demasiados/)
+    expect(S().iniciarTurno('#03', PIN)).toMatch(/Espera/)
+  })
+  it('registra quién pide y quién aprueba, y rechaza a quien no tiene permiso', () => {
+    expect(S().autorizar({ permiso: 'aut_anular', detalle: 'x' }, '#05', PIN)).toHaveProperty('error')
+    S().autorizar({ permiso: 'aut_anular', detalle: 'x' }, '#02', '999999')
+    aut('aut_anular')
+    expect(S().autorizaciones.map((a) => [a.solicitaId, a.apruebaId, a.resultado])).toEqual([['#04', '#02', 'aprobada'], ['#04', '#02', 'rechazada']])
+  })
+  it('una autorización sirve una sola vez y solo para su acción', () => {
+    const c = cuentaDeMesa('m-5', S().cuentas)!
+    const a = aut('aut_descuento')
+    expect(S().anularLinea(c.id, c.lineas[0].id, 1, 'x', a)).toBeTruthy()
+    const d = { tipo: 'porcentaje' as const, valor: 10, motivo: 'x' }
+    expect(S().aplicarDescuento(c.id, d, a)).toBeUndefined()
+    expect(S().aplicarDescuento(c.id, d, a)).toBeTruthy()
+  })
+  it('no permite quedarse sin administrador', () => {
+    const admin = S().perfiles.find((p) => p.id === 'admin')!
+    expect(S().guardarPerfil({ ...admin, permisos: ['mesas'] })).toMatch(/al menos una persona/)
+  })
+  it('exige PIN de exactamente seis dígitos', () => {
+    for (const pin of ['12345', '1234567', '12a456'])
+      expect(S().guardarUsuario({ nombre: 'N', perfilId: 'garzon', activo: true, pin })).toMatch(/6 dígitos/)
+    expect(S().guardarUsuario({ nombre: 'N', perfilId: 'garzon', activo: true, pin: '654321' })).toBeUndefined()
+    expect(S().usuarios.at(-1)!.id).toBe('#07')
+  })
+})
+
+describe('comandas', () => {
+  it('un combo se divide entre estaciones y descuenta stock', () => {
+    const id = abrir('m-3', 'Ana')
+    const antes = [stock('whisky').central, stock('lata_coca').central]
+    const mods = [{ pasoId: 'hielo', titulo: 'Hielo', opcionId: 'poco', nombre: 'Poco hielo', precio: 0 }]
+    expect(S().agregarProducto(id, prod('combo_whisky'), { comensalId: null, cantidad: 2, mods })).toBeUndefined()
+    expect(S().enviarComanda(id, { alcohol: 'Primero', caliente: 'no va' })).toBeUndefined()
+    const k = S().comandas.at(-1)!
+    expect(k.items.map((i) => [i.estacionId, i.cantidad, i.mods])).toEqual([['alcohol', 2, ['Poco hielo']], ['sin_alcohol', 2, []]])
+    expect(k.notas).toEqual({ alcohol: 'Primero' })
+    expect([stock('whisky').central, stock('lata_coca').central]).toEqual([antes[0] - 120, antes[1] - 2])
+  })
+  it('stock en 0: bloquea o solo advierte', () => {
+    const id = abrir('m-3', 'Ana')
+    expect(S().agregarProducto(id, prod('salmon'), { comensalId: null })).toMatch(/agotado/)
+    expect(S().agregarProducto(id, prod('cheesecake'), { comensalId: null, cantidad: 4 })).toMatch(/Solo quedan 3/)
+    S().configurar({ stockCero: 'advertir' })
+    expect(S().agregarProducto(id, prod('salmon'), { comensalId: null })).toBeUndefined()
+    expect(S().enviarComanda(id, {})).toBeUndefined()
+  })
+  it('anular parcialmente devuelve insumos solo si no se empezó', () => {
+    const id = abrir('m-3', 'Ana')
+    S().agregarProducto(id, prod('coca'), { comensalId: null, cantidad: 3 })
+    S().enviarComanda(id, {})
+    const tras = stock('lata_coca').central
+    const l = () => cuenta(id).lineas[0]
+    expect(S().anularLinea(id, l().id, 1, 'error', aut('aut_anular'))).toBeUndefined()
+    expect([l().cantidad, totalCuenta(cuenta(id)), stock('lata_coca').central]).toEqual([2, 4400, tras + 1])
+    S().marcarItems(S().comandas.at(-1)!.items.map((i) => i.id), 'preparando')
+    expect(S().anularLinea(id, l().id, 2, 'error', aut('aut_anular'))).toBeUndefined()
+    expect([totalCuenta(cuenta(id)), stock('lata_coca').central]).toEqual([0, tras + 1])
+  })
+  it('multi-bodega descuenta de la estación', () => {
+    S().configurar({ bodega: 'multi' })
+    const antes = stock('lata_coca').sin_alcohol
+    const id = abrir('m-3', 'Ana')
+    S().agregarProducto(id, prod('coca'), { comensalId: null })
+    S().enviarComanda(id, {})
+    expect(stock('lata_coca').sin_alcohol).toBe(antes - 1)
+  })
+  it('eliminar una estación traspasa sus productos', () => {
+    expect(S().eliminarEstacion('fria', 'fria')).toBeTruthy()
+    expect(S().eliminarEstacion('fria', 'caliente')).toBeUndefined()
+    expect(prod('ceviche').componentes[0].estacionId).toBe('caliente')
+  })
+})
+
+describe('cobro', () => {
+  const mesa = () => {
+    const id = abrir('m-3', 'Ana', 'Beto', 'Caro')
+    const [a, b, c] = cuenta(id).comensales.map((x) => x.id)
+    S().agregarProducto(id, prod('schop'), { comensalId: a })
+    S().agregarProducto(id, prod('corona'), { comensalId: b })
+    S().agregarProducto(id, prod('chorrillana'), { comensalId: null })
+    S().enviarComanda(id, {})
+    return { id, a, b, c }
+  }
+  const pagar = (id: string, monto: number, comensalIds?: string[], extra = {}) =>
+    S().registrarPago(id, { monto, comensalIds, propina: 0, metodo: 'debito', etiqueta: 't', ...extra })
+
+  it('cobro anticipado, retiro y cierre cuadran', () => {
+    const { id, a, b } = mesa()
+    expect(S().retirarComensal(id, a)).toBe('deuda')
+    expect(S().cerrarCuenta(id)).toMatch(/saldo/)
+    expect(pagar(id, 9800, [a])).toBeUndefined()
+    expect(S().retirarComensal(id, a)).toBeUndefined()
+    S().agregarProducto(id, prod('papas_bravas'), { comensalId: null })
+    expect(pagar(id, 100)).toMatch(/sin enviar/)
+    S().enviarComanda(id, {})
+    expect(saldos(cuenta(id))[a]).toBe(0)
+    S().asignarPadrino(id, b, cuenta(id).comensales[2].id)
+    const u = unidadesDePago(cuenta(id)).find((x) => x.saldo > 0)!
+    expect(u.saldo).toBe(saldoCuenta(cuenta(id)))
+    expect(pagar(id, u.saldo + 1, u.comensalIds)).toMatch(/supera/)
+    expect(pagar(id, u.saldo, u.comensalIds)).toBeUndefined()
+    expect(S().cerrarCuenta(id)).toBeUndefined()
+    expect(cuentaDeMesa('m-3', S().cuentas)).toBeUndefined()
+  })
+  it('no se puede anular ni descontar lo que ya se pagó', () => {
+    const { id, a } = mesa()
+    pagar(id, 9800, [a])
+    const l = cuenta(id).lineas[0]
+    const au = aut('aut_anular')
+    expect(S().anularLinea(id, l.id, 1, 'x', au)).toMatch(/ya fue pagado/)
+    expect(S().autorizaciones.find((x) => x.id === au)!.usada).toBe(false)
+  })
+  it('partes iguales con descuento previo', () => {
+    const { id } = mesa()
+    S().aplicarDescuento(id, { tipo: 'monto', valor: 1000, motivo: 'x' }, aut('aut_descuento'))
+    expect(totalCuenta(cuenta(id))).toBe(23300)
+    for (let i = 0; i < 3; i++) expect(pagar(id, Math.ceil(saldoCuenta(cuenta(id)) / (3 - i)), undefined, { partes: 3 })).toBeUndefined()
+    expect(saldoCuenta(cuenta(id))).toBe(0)
+  })
+  it('consumo de personal queda en $0 y se puede cerrar', () => {
+    const { id } = mesa()
+    expect(S().consumoPersonal(id, '#04', aut('aut_consumo_personal'))).toBeUndefined()
+    expect(totalCuenta(cuenta(id))).toBe(0)
+    expect(S().cerrarCuenta(id)).toBeUndefined()
+  })
+  it('mostrador comanda recién al pagar, y sin caja no se cobra', () => {
+    const id = S().crearPedido('mostrador')
+    S().agregarProducto(id, prod('espresso'), { comensalId: null })
+    const n = S().comandas.length
+    const caja = S().cajas[0].id
+    const antes = efectivoEsperado(S(), caja)
+    expect(pagar(id, 2000, undefined, { metodo: 'efectivo', propina: 204, recibido: 5000 })).toBeUndefined()
+    expect([S().comandas.length, borradores(cuenta(id)).length]).toEqual([n + 1, 0])
+    expect(efectivoEsperado(S(), caja) - antes).toBe(2200)
+    S().cerrarCuenta(id)
+    expect(S().cerrarCaja(1000)).toBeUndefined()
+    expect(pagar(mesa().id, 1000)).toMatch(/caja está cerrada/)
+  })
+  it('retiro de efectivo exige autorización', () => {
+    expect(S().moverEfectivo('retiro', 5000, 'gas')).toMatch(/autorización/)
+    expect(S().moverEfectivo('retiro', 5000, 'gas', aut('aut_retiro'))).toBeUndefined()
+    expect(S().cajas[0].movimientos[0]).toMatchObject({ usuarioId: '#04', apruebaId: '#02' })
+  })
+})
+
+describe('plano', () => {
+  it('unir mesas con cuentas abiertas junta consumos sin alterar lo de cada uno', () => {
+    expect(S().unirMesas(['m-2', 'm-5'])).toMatch(/autoriza/)
+    S().abrirEdicionPlano(aut('aut_editar_plano'))
+    const previos = ['m-2', 'm-5'].map((m) => saldos(cuentaDeMesa(m, S().cuentas)!))
+    expect(S().unirMesas(['m-2', 'm-5'])).toBeUndefined()
+    expect(saldos(cuentaDeMesa('m-2', S().cuentas)!)).toEqual({ ...previos[0], ...previos[1] })
+    expect(S().eliminarMesa('m-5')).toMatch(/Divide/)
+    expect(S().dividirMesas('m-5')).toBeUndefined()
+    expect(S().unirMesas(['m-1', 'm-11'])).toMatch(/misma zona/)
+  })
+})

@@ -1,0 +1,115 @@
+@import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Regla de color: la interfaz es neutra (tinta sobre gris frío) y el color se reserva para el
+ * estado de las mesas y las alertas, así un vistazo basta para saber qué pasa en el salón.
+ */
+:root {
+  --fondo: #e9eeec;
+  --panel: #ffffff;
+  --suave: #f3f6f5;
+  --linea: #cfd8d4;
+  --tinta: #14201c;
+  --tinta2: #4d5b56;
+  --accion: #14201c;
+  --accion-tx: #ffffff;
+  --peligro: #b3261e;
+  --peligro-suave: #fbe9e7;
+  --libre: #ddf4e4;
+  --libre-tx: #0d5527;
+  --libre-borde: #23924a;
+  --ocupada: #ff9d42;
+  --ocupada-tx: #2a1500;
+  --cuenta: #1d5fd1;
+  --cuenta-tx: #ffffff;
+  --reservada: #7a35c2;
+  --reservada-tx: #ffffff;
+  color-scheme: light;
+}
+.dark {
+  --fondo: #0d1412;
+  --panel: #17211d;
+  --suave: #1f2b26;
+  --linea: #35453f;
+  --tinta: #edf4f1;
+  --tinta2: #a6b6af;
+  --accion: #edf4f1;
+  --accion-tx: #0d1412;
+  --peligro: #ff9a8f;
+  --peligro-suave: #3a1c19;
+  --libre: #12301e;
+  --libre-tx: #93e6ab;
+  --libre-borde: #2f9e57;
+  --cuenta: #2f6fe0;
+  --reservada: #8b48d3;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --color-fondo: var(--fondo);
+  --color-panel: var(--panel);
+  --color-suave: var(--suave);
+  --color-linea: var(--linea);
+  --color-tinta: var(--tinta);
+  --color-tinta2: var(--tinta2);
+  --color-accion: var(--accion);
+  --color-accion-tx: var(--accion-tx);
+  --color-peligro: var(--peligro);
+  --color-peligro-suave: var(--peligro-suave);
+  --color-libre: var(--libre);
+  --color-libre-tx: var(--libre-tx);
+  --color-libre-borde: var(--libre-borde);
+  --color-ocupada: var(--ocupada);
+  --color-ocupada-tx: var(--ocupada-tx);
+  --color-cuenta: var(--cuenta);
+  --color-cuenta-tx: var(--cuenta-tx);
+  --color-reservada: var(--reservada);
+  --color-reservada-tx: var(--reservada-tx);
+}
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+  body { @apply bg-fondo text-tinta font-sans antialiased; }
+  button, select, summary { cursor: pointer; touch-action: manipulation; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--cuenta); outline-offset: 2px; }
+  /* 16 px evita que iOS haga zoom al enfocar un campo. */
+  input, select, textarea { font-size: 16px; }
+  h1, h2, h3 { font-stretch: 112%; font-weight: 750; letter-spacing: -0.01em; text-wrap: balance; }
+  dialog { color: inherit; max-width: none; max-height: none; }
+  dialog::backdrop { background: rgb(8 14 12 / 0.55); }
+  [popover] { border: 0; background: none; color: inherit; }
+}
+
+@utility cifra { font-variant-numeric: tabular-nums; }
+@utility sin-barra {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+@keyframes subir { from { transform: translateY(24px); opacity: 0; } }
+@keyframes latir { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--ocupada) 38%, transparent); } }
+.anim-subir { animation: subir 180ms ease-out; }
+.anim-latir { animation: latir 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-subir { animation: none; }
+  .anim-latir { animation: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--ocupada) 45%, transparent); }
+}
+
+/* Borde troquelado de papel de comanda. */
+.ticket {
+  --r: 5px;
+  padding-bottom: calc(var(--r) * 2);
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--r) * 2) var(--r) repeat-x,
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--r)) no-repeat;
+}
+
+@media print {
+  body * { visibility: hidden; }
+  dialog, dialog * { overflow: visible !important; }
+  .imprimible, .imprimible * { visibility: visible; color: #000; }
+  .imprimible { position: fixed; inset: 0 auto auto 0; width: 72mm; background: #fff; }
+  @page { margin: 4mm; }
+}

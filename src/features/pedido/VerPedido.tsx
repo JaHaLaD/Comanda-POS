@@ -1,0 +1,162 @@
+import { ArrowRightLeft, Ban, MessageSquareText, Pencil, Send } from 'lucide-react'
+import { useState } from 'react'
+import { borradores, brutoLinea, sumar, totalLinea, unidades, vigentes } from '../../domain/cuenta'
+import type { Cuenta, EstadoItem, Linea } from '../../domain/types'
+import { clp, plural } from '../../lib/formato'
+import { usePuede, useStore } from '../../store'
+import { pedirAutorizacion } from '../../ui/autorizacion'
+import { resultado } from '../../ui/avisos'
+import { ir } from '../../ui/hooks'
+import { Boton, Chip, Contador, Modal } from '../../ui/kit'
+
+const NOMBRE_ESTADO: Record<EstadoItem, string> = { pendiente: 'En cola', preparando: 'Preparando', listo: 'Listo', entregado: 'Entregado', anulado: 'Anulado' }
+const ORDEN: EstadoItem[] = ['pendiente', 'preparando', 'listo', 'entregado']
+const FRASES = ['Primero las entradas', 'Salir todo junto', 'Esperar aviso', 'Urgente', 'Para llevar']
+
+export function VerPedido({ cuenta, titulo, notas, setNotas, onCerrar, onEnviado }: {
+  cuenta: Cuenta; titulo: string; notas: Record<string, string>; setNotas: (n: Record<string, string>) => void; onCerrar: () => void; onEnviado: () => void
+}) {
+  const s = useStore()
+  const puede = usePuede()
+  const [accion, setAccion] = useState<{ tipo: 'nota' | 'mover' | 'anular'; linea: Linea } | null>(null)
+  const [verNotas, setVerNotas] = useState(Object.keys(notas).length > 0)
+  const lineas = vigentes(cuenta)
+  const nuevos = borradores(cuenta)
+  const mostrador = cuenta.canal === 'mostrador'
+  const total = sumar(lineas)
+  const propina = Math.round((total * s.config.propinaPct) / 100)
+  const grupos = [{ id: null as string | null, nombre: cuenta.canal === 'mesa' ? 'Todos / Compartido' : 'Productos' }, ...cuenta.comensales]
+    .map((c) => ({ ...c, ls: lineas.filter((l) => l.comensalId === c.id) })).filter((g) => g.ls.length)
+  const estaciones = new Set(nuevos.flatMap((l) => s.productos.find((p) => p.id === l.productoId)?.componentes.map((c) => c.estacionId) ?? []))
+  const estadoDe = (l: Linea) => {
+    const e = s.comandas.flatMap((k) => k.items).filter((i) => i.lineaId === l.id).map((i) => ORDEN.indexOf(i.estado))
+    return e.length ? NOMBRE_ESTADO[ORDEN[Math.max(0, Math.min(...e))]] : 'Enviado'
+  }
+
+  return (
+    <Modal
+      hoja ancho="max-w-2xl" titulo={titulo} bajada={plural(unidades(lineas), 'ítem', 'ítems')} onCerrar={onCerrar}
+      pie={
+        <div className="space-y-3">
+          <dl className="cifra grid grid-cols-[1fr_auto] gap-x-4">
+            <dt className="text-tinta2">Consumo</dt><dd className="text-right">{clp(total)}</dd>
+            <dt className="text-tinta2">Propina sugerida {s.config.propinaPct}%</dt><dd className="text-right">{clp(propina)}</dd>
+            <dt className="text-lg font-bold">Total con propina</dt><dd className="text-right text-lg font-extrabold">{clp(total + propina)}</dd>
+          </dl>
+          {mostrador ? (
+            puede('cobrar') ? <Boton tam="lg" className="min-h-18 w-full text-xl" onClick={() => ir(`cobro/${cuenta.id}`)}>Cobrar {clp(total)}</Boton>
+              : <p className="text-center text-tinta2">Pide a caja que cobre este pedido.</p>
+          ) : nuevos.length ? (
+            <Boton tam="lg" className="min-h-18 w-full text-xl" onClick={() => { if (resultado(s.enviarComanda(cuenta.id, notas), 'Comanda enviada')) onEnviado() }}><Send /> Enviar Comanda a Cocina</Boton>
+          ) : (
+            <Boton variante="cuenta" tam="lg" className="w-full" onClick={() => { const pide = cuenta.estado !== 'pidiendo_cuenta'; s.pedirCuenta(cuenta.id, pide); if (pide) ir(`cobro/${cuenta.id}`) }}>
+              {cuenta.estado === 'pidiendo_cuenta' ? 'Seguir atendiendo' : 'Pedir la cuenta'}
+            </Boton>
+          )}
+        </div>
+      }
+    >
+      <div className="space-y-5">
+        {grupos.map((g) => (
+          <section key={g.id ?? 'todos'}>
+            <h3 className="flex justify-between border-b-2 border-tinta pb-1"><span>{g.nombre}</span><span className="cifra">{clp(sumar(g.ls))}</span></h3>
+            <ul className="divide-y divide-linea">
+              {g.ls.map((l) => {
+                const nuevo = l.estado === 'borrador'
+                return (
+                  <li key={l.id} className="py-3">
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold">{!nuevo && <span className="cifra">{l.cantidad} × </span>}{l.nombre}</p>
+                        {l.mods.length > 0 && <p className="text-sm text-tinta2">{l.mods.map((m) => m.nombre).join(' · ')}</p>}
+                        {l.nota && <p className="text-sm font-semibold">«{l.nota}»</p>}
+                        {l.promo && <p className="text-sm text-tinta2">{l.promo.nombre}</p>}
+                        {l.motivoDescuento && <p className="text-sm text-tinta2">{l.motivoDescuento} (−{clp(l.descuento)})</p>}
+                      </div>
+                      <div className="text-right">
+                        <p className="cifra font-bold">{totalLinea(l) < l.cantidad * l.precioUnit && <s className="mr-1.5 text-sm font-normal text-tinta2">{clp(brutoLinea(l) + l.descuentoPromo)}</s>}{clp(totalLinea(l))}</p>
+                        {!nuevo && <p className="text-sm font-semibold text-tinta2">{estadoDe(l)}</p>}
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {nuevo && <Contador etiqueta={`Cantidad de ${l.nombre}`} valor={l.cantidad} onMenos={() => s.cambiarCantidad(cuenta.id, l.id, -1)} onMas={() => resultado(s.cambiarCantidad(cuenta.id, l.id, 1))} />}
+                      {nuevo && <Boton tam="sm" variante="suave" onClick={() => setAccion({ tipo: 'nota', linea: l })}><Pencil size={16} /> Nota</Boton>}
+                      {cuenta.canal === 'mesa' && cuenta.comensales.length > 1 && <Boton tam="sm" variante="suave" onClick={() => setAccion({ tipo: 'mover', linea: l })}><ArrowRightLeft size={16} /> Mover</Boton>}
+                      {!nuevo && <Boton tam="sm" variante="peligro" onClick={() => setAccion({ tipo: 'anular', linea: l })}><Ban size={16} /> Anular</Boton>}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ))}
+        {!lineas.length && <p className="py-6 text-center text-tinta2">El pedido quedó vacío.</p>}
+
+        {nuevos.length > 0 && !mostrador && (
+          <section>
+            <Boton variante="borde" className="w-full" aria-expanded={verNotas} onClick={() => setVerNotas(!verNotas)}><MessageSquareText size={20} /> Nota a Estación / Tiempos</Boton>
+            {verNotas && (
+              <div className="mt-3 space-y-3">
+                <p className="text-sm text-tinta2">Solo puedes escribir a las estaciones que tienen productos en este pedido.</p>
+                {s.estaciones.map((e) => {
+                  const activa = estaciones.has(e.id)
+                  return (
+                    <div key={e.id} className={activa ? '' : 'opacity-45'}>
+                      <label className="block">
+                        <span className="mb-1 block text-sm font-semibold">{e.nombre}{!activa && ' (sin productos)'}</span>
+                        <input disabled={!activa} value={activa ? (notas[e.id] ?? '') : ''} maxLength={120} onChange={(ev) => setNotas({ ...notas, [e.id]: ev.target.value })} placeholder={activa ? 'Escribe o elige una frase' : ''} className="min-h-12 w-full rounded-xl border-2 border-linea bg-panel px-3" />
+                      </label>
+                      {activa && <div className="sin-barra mt-2 flex gap-2 overflow-x-auto">{FRASES.map((f) => <Chip key={f} className="text-sm" activo={notas[e.id] === f} onClick={() => setNotas({ ...notas, [e.id]: notas[e.id] === f ? '' : f })}>{f}</Chip>)}</div>}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+
+      {accion?.tipo === 'nota' && <NotaLinea linea={accion.linea} onCerrar={() => setAccion(null)} onGuardar={(n) => { s.notaLinea(cuenta.id, accion.linea.id, n); setAccion(null) }} />}
+      {accion?.tipo === 'mover' && (
+        <Modal titulo={`¿Para quién es ${accion.linea.nombre}?`} onCerrar={() => setAccion(null)} ancho="max-w-md">
+          <div className="grid gap-2">
+            {[{ id: null as string | null, nombre: 'Todos / Compartido', retirado: false }, ...cuenta.comensales].filter((c) => !c.retirado).map((c) => (
+              <Boton key={c.id ?? 'todos'} variante={c.id === accion.linea.comensalId ? 'primario' : 'borde'} onClick={() => { resultado(s.moverLinea(cuenta.id, accion.linea.id, c.id)); setAccion(null) }}>{c.nombre}</Boton>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {accion?.tipo === 'anular' && <Anular cuenta={cuenta} linea={accion.linea} titulo={titulo} onCerrar={() => setAccion(null)} />}
+    </Modal>
+  )
+}
+
+function NotaLinea({ linea, onGuardar, onCerrar }: { linea: Linea; onGuardar: (n: string) => void; onCerrar: () => void }) {
+  const [n, setN] = useState(linea.nota ?? '')
+  return (
+    <Modal titulo={`Nota para ${linea.nombre}`} onCerrar={onCerrar} ancho="max-w-md" pie={<Boton className="w-full" onClick={() => onGuardar(n)}>Guardar nota</Boton>}>
+      <textarea autoFocus aria-label="Nota" rows={3} maxLength={140} value={n} onChange={(e) => setN(e.target.value)} placeholder="Ej. sin cebolla" className="w-full rounded-xl border-2 border-linea bg-panel p-3" />
+    </Modal>
+  )
+}
+
+const MOTIVOS = ['Error al pedir', 'Cliente se arrepintió', 'Demora en cocina', 'Plato en mal estado']
+
+function Anular({ cuenta, linea, titulo, onCerrar }: { cuenta: Cuenta; linea: Linea; titulo: string; onCerrar: () => void }) {
+  const { anularLinea } = useStore()
+  const [n, setN] = useState(linea.cantidad)
+  const [motivo, setMotivo] = useState('')
+  const seguir = async () => {
+    const id = await pedirAutorizacion({
+      permiso: 'aut_anular', detalle: `${n} × ${linea.nombre} · ${titulo} · ${motivo}`, monto: Math.round((totalLinea(linea) * n) / linea.cantidad),
+    })
+    if (id && resultado(anularLinea(cuenta.id, linea.id, n, motivo, id), 'Plato anulado')) onCerrar()
+  }
+  return (
+    <Modal titulo={`Anular ${linea.nombre}`} bajada="Ya fue enviado, así que necesita la aprobación de un encargado." onCerrar={onCerrar} ancho="max-w-md" pie={<Boton className="w-full" disabled={!motivo} onClick={seguir}>Pedir autorización</Boton>}>
+      {linea.cantidad > 1 && <div className="mb-4 flex items-center justify-between"><span className="font-semibold">¿Cuántos?</span><Contador etiqueta="Cantidad a anular" valor={n} onMenos={() => setN(Math.max(1, n - 1))} onMas={() => setN(Math.min(linea.cantidad, n + 1))} /></div>}
+      <p className="mb-2 font-semibold">Motivo</p>
+      <div className="grid grid-cols-2 gap-2">{MOTIVOS.map((m) => <Boton key={m} variante={m === motivo ? 'primario' : 'borde'} className="shrink text-sm" onClick={() => setMotivo(m)}>{m}</Boton>)}</div>
+    </Modal>
+  )
+}

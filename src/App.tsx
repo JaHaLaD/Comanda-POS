@@ -1,0 +1,50 @@
+import { useEffect } from 'react'
+import { Acceso } from './features/acceso/Acceso'
+import { Cobro } from './features/cobro/Cobro'
+import { Pedido } from './features/pedido/Pedido'
+import { Armazon } from './layout/Armazon'
+import { MODULOS, moduloVisible } from './layout/modulos'
+import { useStore, useUsuario, usePuede } from './store'
+import { eventoSinEspacio } from './store/almacen'
+import { CapaAutorizacion } from './ui/autorizacion'
+import { avisar, CapaAvisos } from './ui/avisos'
+import { ir, useRuta } from './ui/hooks'
+import { Vacio } from './ui/kit'
+
+export function App() {
+  useEffect(() => {
+    const f = () => avisar('Almacenamiento lleno: descarga un respaldo en Configuración. Los últimos cambios no se guardaron.', 'error')
+    window.addEventListener(eventoSinEspacio, f)
+    return () => window.removeEventListener(eventoSinEspacio, f)
+  }, [])
+  const usuario = useUsuario()
+  return (
+    <>
+      {usuario?.activo ? <Contenido key={usuario.id} /> : <Acceso />}
+      <CapaAutorizacion />
+      <CapaAvisos />
+    </>
+  )
+}
+
+function Contenido() {
+  const [ruta, id] = useRuta()
+  const puede = usePuede()
+  const config = useStore((s) => s.config)
+  const cuenta = useStore((s) => s.cuentas.find((c) => c.id === id))
+  useEffect(() => { void window.scrollTo(0, 0) }, [ruta])
+
+  if ((ruta === 'cuenta' || ruta === 'cobro') && cuenta) {
+    const permitido = cuenta.canal === 'mesa' ? 'mesas' : cuenta.canal === 'mostrador' ? 'venta_rapida' : 'pedidos'
+    if (puede(permitido) || puede('cobrar'))
+      return ruta === 'cuenta' ? <Pedido cuenta={cuenta} /> : <Cobro cuenta={cuenta} />
+  }
+
+  const visibles = MODULOS.filter((m) => moduloVisible(m, puede, config))
+  const actual = visibles.find((m) => m.id === ruta) ?? visibles[0]
+  return (
+    <Armazon modulos={visibles} actual={actual?.id} onIr={(m) => ir(m)}>
+      {actual ? <actual.Vista /> : <div className="p-6"><Vacio>Este perfil no tiene módulos habilitados. Pide a un administrador que revise sus permisos.</Vacio></div>}
+    </Armazon>
+  )
+}

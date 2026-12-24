@@ -1,0 +1,163 @@
+import { pagado } from '../domain/cuenta'
+import { abierta } from '../domain/mesas'
+import { CENTRAL, migrarBodegas } from '../domain/stock'
+import type { Categoria, Config, Datos, Insumo, Producto, Promocion } from '../domain/types'
+import { uid } from '../lib/id'
+import { ahoraIso, autorizacionValida, cajaAbierta, usarAutorizacion, type Fallo, type Get, type Set } from './base'
+import { datosDePrueba } from './seed'
+
+/** Efectivo que debería haber en el cajón. */
+export function efectivoEsperado(s: Datos, cajaId: string): number {
+  const caja = s.cajas.find((c) => c.id === cajaId)
+  if (!caja) return 0
+  const pagos = s.cuentas.flatMap((c) => c.pagos).filter((p) => p.cajaId === cajaId && p.metodo === 'efectivo')
+  return (
+    caja.inicial +
+    pagos.reduce((a, p) => a + p.monto + p.propina + p.redondeo, 0) +
+    caja.movimientos.reduce((a, m) => a + (m.tipo === 'ingreso' ? m.monto : -m.monto), 0)
+  )
+}
+
+const guardarEn = <T extends { id: string }>(lista: T[], x: T) => {
+  const i = lista.findIndex((k) => k.id === x.id)
+  if (i >= 0) lista[i] = x
+  else lista.push(x)
+}
+
+export const sliceAdmin = (set: Set, get: Get) => ({
+  configurar: (c: Partial<Config>) =>
+    set((s) => {
+      if (c.bodega && c.bodega !== s.config.bodega) migrarBodegas(s.insumos, s.productos, c.bodega)
+      Object.assign(s.config, c)
+    }),
+
+  guardarEstacion(id: string | undefined, nombre: string): Fallo {
+    if (!nombre.trim()) return 'Escribe un nombre para la estación.'
+    if (get().estaciones.some((e) => e.id !== id && e.nombre.toLowerCase() === nombre.trim().toLowerCase())) return 'Ya existe esa estación.'
+    set((s) => guardarEn(s.estaciones, { id: id ?? uid(), nombre: nombre.trim() }))
+  },
+  /** Productos, comandas y stock de la estación pasan a la de reemplazo. */
+  eliminarEstacion(id: string, reemplazo: string): Fallo {
+    if (id === reemplazo || !get().estaciones.some((e) => e.id === reemplazo)) return 'Elige otra estación para recibir sus productos.'
+    set((s) => {
+      for (const p of s.productos) for (const c of p.componentes) if (c.estacionId === id) c.estacionId = reemplazo
+      for (const k of s.comandas) {
+        for (const i of k.items) if (i.estacionId === id) i.estacionId = reemplazo
+        if (k.notas[id]) {
+          k.notas[reemplazo] = [k.notas[reemplazo], k.notas[id]].filter(Boolean).join(' · ')
+          delete k.notas[id]
+        }
+      }
+      for (const i of s.insumos)
+        if (i.stock[id] !== undefined) {
+          i.stock[reemplazo] = (i.stock[reemplazo] ?? 0) + i.stock[id]
+          delete i.stock[id]
+        }
+      s.estaciones = s.estaciones.filter((e) => e.id !== id)
+    })
+  },
+
+  guardarProducto(p: Producto): Fallo {
+    if (!p.nombre.trim()) return 'Escribe el nombre del producto.'
+    if (!(p.precio >= 0)) return 'El precio no es válido.'
+    if (!p.componentes.length) return 'Agrega al menos un componente con su estación.'
+    if (p.componentes.some((c) => !c.nombre.trim())) return 'Todos los componentes necesitan nombre.'
+    if (p.pasos.some((x) => !x.titulo.trim() || !x.opciones.length || x.opciones.some((o) => !o.nombre.trim())))
+      return 'Cada paso necesita título y opciones con nombre.'
+    set((s) => guardarEn(s.productos, p))
+  },
+  eliminarProducto(id: string): Fallo {
+    if (get().cuentas.some((c) => abierta(c) && c.lineas.some((l) => l.productoId === id))) return 'Hay cuentas abiertas con este producto. Desactívalo por ahora.'
+    set((s) => {
+      s.productos = s.productos.filter((p) => p.id !== id)
+      for (const p of s.promociones) p.productoIds = p.productoIds.filter((x) => x !== id)
+    })
+  },
+  alternarAgotado: (id: string) =>
+    set((s) => {
+      const p = s.productos.find((x) => x.id === id)
+      if (p) p.agotadoManual = !p.agotadoManual
+    }),
+  guardarCategoria(c: Omit<Categoria, 'id'> & { id?: string }): Fallo {
+    if (!c.nombre.trim()) return 'Escribe un nombre.'
+    set((s) => guardarEn(s.categorias, { id: c.id ?? uid(), nombre: c.nombre.trim() }))
+  },
+  eliminarCategoria(id: string): Fallo {
+    if (get().productos.some((p) => p.categoriaId === id)) return 'La categoría tiene productos. Muévelos primero.'
+    set((s) => void (s.categorias = s.categorias.filter((c) => c.id !== id)))
+  },
+
+  guardarPromo(p: Promocion): Fallo {
+    if (!p.nombre.trim()) return 'Escribe un nombre para la promoción.'
+    if (!p.dias.length) return 'Elige al menos un día.'
+    if (!p.desde || !p.hasta || p.desde === p.hasta) return 'Revisa el rango horario.'
+    if (!p.categoriaIds.length && !p.productoIds.length) return 'Elige a qué categorías o productos aplica.'
+    if (p.tipo === 'porcentaje' && !(p.valor > 0 && p.valor <= 100)) return 'El porcentaje debe estar entre 1 y 100.'
+    if (p.tipo === 'precio_fijo' && !(p.valor >= 0)) return 'El precio no es válido.'
+    set((s) => guardarEn(s.promociones, p))
+  },
+  eliminarPromo: (id: string) => set((s) => void (s.promociones = s.promociones.filter((p) => p.id !== id))),
+
+  guardarInsumo(i: Omit<Insumo, 'id' | 'stock'> & { id?: string }): Fallo {
+    if (!i.nombre.trim()) return 'Escribe el nombre del insumo.'
+    set((s) => {
+      const previo = s.insumos.find((x) => x.id === i.id)
+      guardarEn(s.insumos, { ...i, id: i.id ?? uid(), stock: previo?.stock ?? { [CENTRAL]: 0 } })
+    })
+  },
+  eliminarInsumo(id: string): Fallo {
+    const usado = get().productos.find(
+      (p) => p.componentes.some((c) => c.receta.some((r) => r.insumoId === id)) || p.pasos.some((x) => x.opciones.some((o) => o.insumoId === id)),
+    )
+    if (usado) return `Se usa en la receta de «${usado.nombre}».`
+    set((s) => void (s.insumos = s.insumos.filter((i) => i.id !== id)))
+  },
+
+  abrirCaja(inicial: number): Fallo {
+    if (cajaAbierta(get())) return 'Ya hay una caja abierta.'
+    if (!(inicial >= 0)) return 'Indica el fondo inicial.'
+    set((s) => void s.cajas.unshift({ id: uid(), abiertaEn: ahoraIso(), abiertaPor: s.usuarioId!, inicial, movimientos: [] }))
+  },
+  /** Los retiros exigen autorización; los ingresos no. */
+  moverEfectivo(tipo: 'retiro' | 'ingreso', monto: number, motivo: string, autId?: string): Fallo {
+    const s = get()
+    const caja = cajaAbierta(s)
+    if (!caja) return 'La caja está cerrada.'
+    if (!(monto > 0)) return 'Indica un monto.'
+    if (!motivo.trim()) return 'Indica el motivo.'
+    if (tipo === 'retiro') {
+      if (!autId || !autorizacionValida(s, autId, 'aut_retiro')) return 'El retiro necesita autorización.'
+      if (monto > efectivoEsperado(s, caja.id)) return 'No hay tanto efectivo en la caja.'
+    }
+    set((d) => {
+      const apruebaId = autId ? usarAutorizacion(d, autId) : undefined
+      cajaAbierta(d)!.movimientos.unshift({ id: uid(), fecha: ahoraIso(), tipo, monto, motivo: motivo.trim(), usuarioId: d.usuarioId!, apruebaId })
+    })
+  },
+  cerrarCaja(contado: number): Fallo {
+    const s = get()
+    const caja = cajaAbierta(s)
+    if (!caja) return 'La caja ya está cerrada.'
+    if (!(contado >= 0)) return 'Indica cuánto efectivo contaste.'
+    const parciales = s.cuentas.filter((c) => abierta(c) && pagado(c) > 0)
+    if (parciales.length) return `Hay ${parciales.length} cuenta(s) con pagos parciales sin cerrar.`
+    const esperado = efectivoEsperado(s, caja.id)
+    set((d) => void Object.assign(cajaAbierta(d)!, { cerradaEn: ahoraIso(), cerradaPor: d.usuarioId, contado, esperado }))
+  },
+
+  reiniciarDatos: () => set((s) => void Object.assign(s, datosDePrueba())),
+  importarDatos(json: string): Fallo {
+    try {
+      const d = JSON.parse(json) as Partial<Datos>
+      const base = datosDePrueba()
+      for (const k of Object.keys(base) as (keyof Datos)[])
+        if (d[k] === undefined || Array.isArray(d[k]) !== Array.isArray(base[k])) return 'El archivo no es un respaldo de Comanda.'
+      set((s) => {
+        for (const k of Object.keys(base) as (keyof Datos)[]) (s as unknown as Record<string, unknown>)[k] = d[k]
+        s.usuarioId = null
+      })
+    } catch {
+      return 'No se pudo leer el archivo.'
+    }
+  },
+})
