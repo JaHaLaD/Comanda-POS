@@ -58,6 +58,11 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 - **Efectivo.** Aplica la ley de redondeo a la decena.
 - **Jornada.** Lo cobrado antes de la hora de corte suma al día anterior.
 
+- **Comandas.** Un ticket por estación, en 40 columnas (80 mm). `src/domain/ticket.ts` define el formato; la pantalla de Producción y el papel usan los mismos datos.
+- **Mensajes a estación.** Solo se habilitan las estaciones con productos nuevos en el pedido. Se guardan en la cuenta hasta enviar o cobrar.
+- **Venta rápida.** No abre mesa: la comanda sale al pagar, dividida por estación.
+- **Imprimir al enviar.** Es una preferencia de cada equipo (Configuración → Este equipo), no del local.
+
 ## Pasar a Supabase
 
 `src/store/almacen.ts` es el único punto que toca `localStorage`. Los arreglos de `Datos` (`src/domain/types.ts`) ya están normalizados por `id` y con fechas ISO, uno por futura tabla.
@@ -69,4 +74,4 @@ Reemplazar `almacen` basta para respaldar el estado en la nube. Para que varios 
 - **Un dispositivo, una base de datos.** Las pestañas del mismo navegador se sincronizan; dos tablets distintas, no.
 - **SII.** La opción deja las boletas en cola, pero no se emite nada hasta conectar un proveedor certificado.
 - **PIN.** Se guardan con hash y sal, y se bloquean 30 s tras cinco fallos. Aun así, quien tenga acceso al navegador puede leer o alterar los datos: la seguridad real llega con el servidor.
-- **Impresión.** Usa el diálogo del navegador, no impresoras térmicas directas.
+- **Impresión.** Usa el diálogo del navegador, que pide confirmar cada vez; no hay conexión directa con impresoras térmicas.

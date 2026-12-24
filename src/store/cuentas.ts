@@ -6,6 +6,7 @@ import { redondeoEfectivo, repartir } from '../domain/dinero'
 import { grupoDe, nombreGrupo } from '../domain/mesas'
 import { aplicar2x1 } from '../domain/promos'
 import { CENTRAL, consumoDe, faltantes, porciones } from '../domain/stock'
+import { cabeceraDe, nombresDe } from '../domain/ticket'
 import { jornadaDe } from '../domain/tiempo'
 import type { Canal, Cliente, Cuenta, EstadoItem, MetodoPago, ModSeleccionado, Producto } from '../domain/types'
 import { uid } from '../lib/id'
@@ -17,13 +18,13 @@ import { nuevaCuenta } from './salon'
 
 export type Descuento = { tipo: 'porcentaje' | 'monto' | 'cortesia'; valor: number; motivo: string; lineaId?: string }
 
-function enviarBorradores(s: Base, c: Cuenta, notas: Record<string, string>): void {
+function enviarBorradores(s: Base, c: Cuenta): void {
   const lineas = borradores(c)
   if (!lineas.length) return
   const ahora = ahoraIso()
   s.contadores.comanda++
   const mesa = s.mesas.find((m) => m.id === c.mesaId)
-  const destino = destinoDe(c, mesa && nombreGrupo(grupoDe(mesa, s.mesas)))
+  const nombreMesa = mesa && nombreGrupo(grupoDe(mesa, s.mesas))
   const items = lineas.flatMap((l) => {
     const prod = s.productos.find((p) => p.id === l.productoId)!
     l.insumos = consumoDe(prod, l.mods, l.cantidad, s.config.bodega)
@@ -40,14 +41,16 @@ function enviarBorradores(s: Base, c: Cuenta, notas: Record<string, string>): vo
           return !solo || solo === k.id
         })
         .map((m) => m.nombre),
-      nota: l.nota, comensal, estado: 'pendiente' as const,
+      nota: l.nota, comensal, comensales: nombresDe(c, l), estado: 'pendiente' as const,
     }))
   })
   const usadas = new Set(items.map((i) => i.estacionId))
   s.comandas.push({
-    id: uid(), numero: s.contadores.comanda, cuentaId: c.id, canal: c.canal, destino, garzonId: s.usuarioId ?? c.garzonId, creadaEn: ahora,
-    notas: Object.fromEntries(Object.entries(notas).filter(([k, v]) => usadas.has(k) && v.trim())), items,
+    id: uid(), numero: s.contadores.comanda, cuentaId: c.id, canal: c.canal, destino: destinoDe(c, nombreMesa),
+    cabecera: cabeceraDe(c, s.zonas.find((z) => z.id === mesa?.zonaId)?.nombre, nombreMesa), garzonId: s.usuarioId ?? c.garzonId, creadaEn: ahora,
+    notas: Object.fromEntries(Object.entries(c.notasEstacion ?? {}).flatMap(([k, v]) => (usadas.has(k) && v.trim() ? [[k, v.trim()]] : []))), items,
   })
+  delete c.notasEstacion
   c.ultimoPedidoEn = ahora
   c.estado = 'abierta'
 }
@@ -176,15 +179,21 @@ export const sliceCuentas = (set: Set, get: Get) => {
       if (dejariaSobrepago(c, cambio)) return MSJ_SOBREPAGO
       editar(id, cambio)
     },
-    descartarBorradores: (id: string) => editar(id, (c) => void (c.lineas = c.lineas.filter((l) => l.estado !== 'borrador'))),
+    descartarBorradores: (id: string) => editar(id, (c) => {
+      c.lineas = c.lineas.filter((l) => l.estado !== 'borrador')
+      delete c.notasEstacion
+    }),
+    /** Mensaje para una estación; sale con la próxima comanda si esa estación tiene productos. */
+    notaEstacion: (id: string, estacionId: string, texto: string) =>
+      editar(id, (c) => void (c.notasEstacion = { ...c.notasEstacion, [estacionId]: texto })),
 
-    enviarComanda(id: string, notas: Record<string, string>): Fallo {
+    enviarComanda(id: string): Fallo {
       const s = get()
       const c = cuentaDe(s, id)
       if (!c || !borradores(c).length) return 'No hay productos nuevos para enviar.'
       const e = revisarEnvio(s, c)
       if (e) return e
-      editar(id, (d, k) => enviarBorradores(k, d, notas))
+      editar(id, (d, k) => enviarBorradores(k, d))
     },
     pedirCuenta: (id: string, pide: boolean) => editar(id, (c) => void (c.estado = pide ? 'pidiendo_cuenta' : 'abierta')),
 
@@ -266,7 +275,7 @@ export const sliceCuentas = (set: Set, get: Get) => {
       if (e) return e
       editar(id, (k, b) => {
         usarAutorizacion(b, autId)
-        enviarBorradores(b, k, {})
+        enviarBorradores(b, k)
         k.lineas.forEach((l) => { if (l.estado === 'comandada') l.consumoPersonal = true })
         k.consumoPersonalDe = usuarioId
       })
@@ -309,7 +318,7 @@ export const sliceCuentas = (set: Set, get: Get) => {
         return 'El efectivo recibido no alcanza.'
       const partes = repartir(p.monto, ids.map((x) => debe[x]))
       editar(id, (d, e) => {
-        enviarBorradores(e, d, {})
+        enviarBorradores(e, d)
         congelarCompartidos(d)
         const ahora = new Date()
         d.pagos.push({

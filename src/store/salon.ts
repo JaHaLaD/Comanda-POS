@@ -91,6 +91,8 @@ export const sliceSalon = (set: Set, get: Get) => ({
         destino.pagos.push(...c.pagos)
         Object.assign(destino.padrinos, c.padrinos)
         destino.subgrupos.push(...c.subgrupos)
+        for (const [k, v] of Object.entries(c.notasEstacion ?? {}))
+          destino.notasEstacion = { ...destino.notasEstacion, [k]: [destino.notasEstacion?.[k], v].filter(Boolean).join(' · ') }
         destino.partes = undefined
         if (c.abiertaEn < destino.abiertaEn) destino.abiertaEn = c.abiertaEn
         if ((c.ultimoPedidoEn ?? '') > (destino.ultimoPedidoEn ?? '')) destino.ultimoPedidoEn = c.ultimoPedidoEn

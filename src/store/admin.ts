@@ -48,6 +48,12 @@ export const sliceAdmin = (set: Set, get: Get) => ({
           delete k.notas[id]
         }
       }
+      for (const c of s.cuentas) {
+        const n = c.notasEstacion
+        if (!n?.[id]) continue
+        n[reemplazo] = [n[reemplazo], n[id]].filter(Boolean).join(' · ')
+        delete n[id]
+      }
       for (const i of s.insumos)
         if (i.stock[id] !== undefined) {
           i.stock[reemplazo] = (i.stock[reemplazo] ?? 0) + i.stock[id]

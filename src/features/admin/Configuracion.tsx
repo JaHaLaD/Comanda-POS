@@ -4,6 +4,7 @@ import { ocupacion } from '../../domain/mesas'
 import type { Canal, Config, TipoLocal } from '../../domain/types'
 import { soloDatos, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
+import { guardarImprimeAlEnviar, imprimeAlEnviar } from '../produccion/Comandas'
 import { Boton, Campo, CampoNumero, Interruptor, Lista, Modal, Pagina, Panel } from '../../ui/kit'
 
 const TIPOS: { id: TipoLocal; nombre: string; ajustes: Partial<Config> & { canales: Config['canales'] } }[] = [
@@ -26,6 +27,7 @@ export function Configuracion() {
   const c = s.config
   const [nueva, setNueva] = useState('')
   const [borrar, setBorrar] = useState<string | null>(null)
+  const [imprime, setImprime] = useState(imprimeAlEnviar)
   const archivo = useRef<HTMLInputElement>(null)
   const tipo = TIPOS.find((t) => t.id === c.tipo)!
 
@@ -101,6 +103,9 @@ export function Configuracion() {
               <CampoNumero etiqueta="Espera de reservas (minutos)" valor={c.reservaToleranciaMin} onValor={(n) => s.configurar({ reservaToleranciaMin: Math.min(1440, n) })} ayuda="Si el cliente no llega en este plazo, la mesa vuelve a estar libre." />
               <CampoNumero etiqueta="Propina sugerida (%)" valor={c.propinaPct} onValor={(n) => s.configurar({ propinaPct: Math.min(100, n) })} ayuda="Se muestra en el pedido, la pre-cuenta y el cobro." />
             </div>
+          </Panel>
+          <Panel titulo="Este equipo" bajada="Solo afecta al celular, tablet o computador que estás usando.">
+            <Interruptor titulo="Imprimir comandas al enviar" detalle="Al enviar un pedido o cobrar una venta rápida se abre la impresión de 80 mm, una hoja por estación. Actívalo solo donde haya impresora." activo={imprime} onCambio={(v) => { guardarImprimeAlEnviar(v); setImprime(v) }} />
           </Panel>
           <Panel titulo="Pruebas y respaldo">
             <Interruptor titulo="Modo de pruebas" detalle="Permite cambiar de perfil desde el encabezado sin PIN. Apágalo antes de operar de verdad." activo={c.modoPruebas} onCambio={(modoPruebas) => s.configurar({ modoPruebas })} />

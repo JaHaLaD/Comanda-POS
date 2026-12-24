@@ -1,9 +1,10 @@
-import { ArrowLeft, BadgePercent, CircleCheck, HeartHandshake, Printer, UserRoundCheck, Users } from 'lucide-react'
+import { ArrowLeft, BadgePercent, CircleCheck, HeartHandshake, Printer, TicketCheck, UserRoundCheck, Users } from 'lucide-react'
 import { useState } from 'react'
 import {
   activos, borradores, cobrables, consumoPorComensal, destinoDe, pagado, parteSiguiente, saldoCuenta, totalCuenta, totalLinea, unidadesDePago, type UnidadPago,
 } from '../../domain/cuenta'
 import { grupoDe, nombreGrupo } from '../../domain/mesas'
+import { ticketsDe } from '../../domain/ticket'
 import type { Cuenta } from '../../domain/types'
 import { clp, hora, plural } from '../../lib/formato'
 import { nombreUsuario, usePuede, useStore } from '../../store'
@@ -11,6 +12,7 @@ import { cajaAbierta } from '../../store/base'
 import { resultado } from '../../ui/avisos'
 import { ir, useRuta } from '../../ui/hooks'
 import { Boton, BotonIcono, CampoNumero, Contador, Panel, Segmentos } from '../../ui/kit'
+import { Comandas, imprimeAlEnviar } from '../produccion/Comandas'
 import { Comprobante } from './Comprobante'
 import { ConsumoPersonal, DescuentoModal } from './Ajustes'
 import { NOMBRE_METODO, Pagar, type Cargo } from './Pagar'
@@ -20,13 +22,14 @@ type Modo = 'junto' | 'personas' | 'iguales' | 'monto'
 export function Cobro({ cuenta }: { cuenta: Cuenta }) {
   const s = useStore()
   const puede = usePuede()
-  const porPersona = useRuta()[2] === 'personas'
+  const vista = useRuta()[2]
+  const porPersona = vista === 'personas'
   const [modo, setModo] = useState<Modo>(porPersona ? 'personas' : 'junto')
   const [marcados, setMarcados] = useState<string[]>([])
   const [partes, setPartes] = useState(cuenta.partes?.total ?? Math.max(2, activos(cuenta).length))
   const [abono, setAbono] = useState(0)
-  const [cargo, setCargo] = useState<Cargo | null>(null)
-  const [papel, setPapel] = useState<{ pagoId?: string } | null>(null)
+  const [comandas, setComandas] = useState<{ auto: boolean } | null>(null)
+  const [papel, setPapel] = useState<{ pagoId?: string; reciente?: boolean } | null>(null)
   const [ajuste, setAjuste] = useState<'descuento' | 'personal' | null>(null)
 
   const mesa = s.mesas.find((m) => m.id === cuenta.mesaId)
@@ -40,6 +43,9 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
   const sinEnviar = cuenta.canal !== 'mostrador' && borradores(cuenta).length > 0
   const cerrada = cuenta.estado === 'cerrada' || cuenta.estado === 'anulada'
   const bloqueado = !cobra || sinEnviar || !cajaAbierta(s)
+  // Desde la venta rápida se llega directo al medio de pago.
+  const [cargo, setCargo] = useState<Cargo | null>(() => (vista === 'pagar' && !bloqueado && !cerrada && saldo > 0 ? { titulo, monto: saldo } : null))
+  const tickets = s.comandas.filter((k) => k.cuentaId === cuenta.id).flatMap((k) => ticketsDe(k, s.estaciones, s.usuarios))
   const base = { mesa: 'mesas', mostrador: 'venta', delivery: 'pedidos', retiro: 'pedidos', habitacion: 'pedidos' }[cuenta.canal]
   const divide = cuenta.canal === 'mesa' && cuenta.comensales.length > 1
   const ahorro = cobrables(cuenta).reduce((a, l) => a + l.cantidad * l.precioUnit - totalLinea(l), 0)
@@ -99,7 +105,10 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
               <CircleCheck size={56} className="text-libre-borde" />
               <h2 className="text-2xl">Cuenta cerrada</h2>
               {cuenta.boleta && <p className="max-w-sm text-tinta2">Boleta electrónica en cola. Se emitirá cuando conectes un proveedor del SII en la siguiente fase.</p>}
-              <Boton tam="lg" onClick={() => ir(base)}>{cuenta.canal === 'mostrador' ? 'Nueva venta' : 'Volver'}</Boton>
+              {cuenta.canal === 'mostrador' && puede('venta_rapida')
+                ? <Boton tam="lg" onClick={() => ir(`cuenta/${s.crearPedido('mostrador')}`)}>Nueva venta</Boton>
+                : <Boton tam="lg" onClick={() => ir(base)}>Volver</Boton>}
+              {tickets.length > 0 && <Boton variante="borde" onClick={() => setComandas({ auto: false })}><TicketCheck size={20} /> Ver comandas por estación</Boton>}
             </Panel>
           ) : saldo === 0 && !sinEnviar ? (
             <Panel className="grid justify-items-center gap-3 py-10 text-center">
@@ -185,12 +194,13 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
             setCargo(null)
             setAbono(0)
             const c = useStore.getState().cuentas.find((x) => x.id === cuenta.id)!
-            setPapel({ pagoId: c.pagos.at(-1)!.id })
+            setPapel({ pagoId: c.pagos.at(-1)!.id, reciente: true })
             if (cuenta.canal === 'mostrador' && saldoCuenta(c) === 0) s.cerrarCuenta(cuenta.id)
           }}
         />
       )}
-      {papel && <Comprobante cuenta={cuenta} titulo={titulo} pagoId={papel.pagoId} onCerrar={() => setPapel(null)} />}
+      {papel && <Comprobante cuenta={cuenta} titulo={titulo} pagoId={papel.pagoId} onCerrar={() => { setPapel(null); if (papel.reciente && cuenta.canal === 'mostrador' && imprimeAlEnviar()) setComandas({ auto: true }) }} />}
+      {comandas && <Comandas tickets={tickets} titulo={titulo} auto={comandas.auto} onCerrar={() => setComandas(null)} />}
       {ajuste === 'descuento' && <DescuentoModal cuenta={cuenta} titulo={titulo} onCerrar={() => setAjuste(null)} />}
       {ajuste === 'personal' && <ConsumoPersonal cuenta={cuenta} titulo={titulo} onCerrar={() => setAjuste(null)} />}
     </div>

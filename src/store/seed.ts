@@ -1,5 +1,6 @@
 import { crearLinea } from '../domain/cuenta'
 import { consumoDe } from '../domain/stock'
+import { cabeceraDe, nombresDe } from '../domain/ticket'
 import type {
   Comanda, Componente, Cuenta, Datos, Insumo, Linea, Mesa, ModSeleccionado, Opcion, Paso, Permiso, Producto,
 } from '../domain/types'
@@ -13,6 +14,8 @@ const TODOS: Permiso[] = [
   'equipo', 'auditoria', 'configurar', 'aut_anular', 'aut_descuento', 'aut_consumo_personal', 'aut_editar_plano', 'aut_retiro',
 ]
 
+const ZONAS = [{ id: 'salon', nombre: 'Salón' }, { id: 'terraza', nombre: 'Terraza' }, { id: 'bar', nombre: 'Bar' }]
+
 const receta = (...r: [string, number][]) => r.map(([insumoId, cantidad]) => ({ insumoId, cantidad }))
 const op = (id: string, nombre: string, precio = 0, insumoId?: string, cantidad?: number): Opcion => ({
   id, nombre, precio, insumoId, cantidad,
@@ -24,7 +27,7 @@ const terminoCarne = (): Paso => ({
 })
 const mayonesa = (): Paso => ({
   id: 'mayo', titulo: 'Tipo de mayonesa', obligatorio: true, max: 1,
-  opciones: [op('casera', 'Casera', 0, 'mayonesa', 30), op('ajo', 'Al ajo', 0, 'mayonesa', 30), op('vegana', 'Vegana', 500), op('sin', 'Sin mayonesa')],
+  opciones: [op('casera', 'Mayo casera', 0, 'mayonesa', 30), op('ajo', 'Mayo al ajo', 0, 'mayonesa', 30), op('vegana', 'Mayo vegana', 500), op('sin', 'Sin mayonesa')],
 })
 const extrasBurger = (): Paso => ({
   id: 'extras', titulo: 'Extras', obligatorio: false, max: 4,
@@ -46,7 +49,7 @@ const acompanamiento = (): Paso[] => [
 ]
 const leche = (): Paso => ({
   id: 'leche', titulo: 'Leche', obligatorio: true, max: 1,
-  opciones: [op('entera', 'Entera', 0, 'leche', 180), op('descremada', 'Descremada', 0, 'leche', 180), op('avena', 'De avena', 800, 'leche_avena', 180)],
+  opciones: [op('entera', 'Leche entera', 0, 'leche', 180), op('descremada', 'Leche descremada', 0, 'leche', 180), op('avena', 'Leche de avena', 800, 'leche_avena', 180)],
 })
 const hielo = (componenteId?: string): Paso => ({
   id: 'hielo', titulo: 'Hielo', obligatorio: false, max: 1, componenteId,
@@ -160,6 +163,7 @@ export function datosDePrueba(ahora = new Date()): Datos {
     const sal = uid()
     return { id, nombre, perfilId, sal, pinHash: hashPin(PIN_PRUEBA, sal), activo: true }
   }
+  const mesas = mesasBase()
   const cuentas: Cuenta[] = []
   const comandas: Comanda[] = []
 
@@ -186,15 +190,17 @@ export function datosDePrueba(ahora = new Date()): Datos {
       subgrupos: [], abiertaEn: hace(abierta), ultimoPedidoEn: hace(pedidoHace),
     }
     cuentas.push(c)
+    const mesa = mesas.find((m) => m.id === mesaId)!
     comandas.push({
       id: uid(), numero: comandas.length + 1, cuentaId: c.id, canal: 'mesa',
-      destino: mesaId.replace('m-', /\d+$/.test(mesaId) && !mesaId.includes(' ') ? 'Mesa ' : ''), garzonId, creadaEn: hace(pedidoHace), notas: {},
+      destino: mesa.nombre, garzonId, creadaEn: hace(pedidoHace), notas: {},
+      cabecera: cabeceraDe(c, ZONAS.find((z) => z.id === mesa.zonaId)?.nombre, mesa.nombre),
       items: lineas.flatMap((l) => {
         const prod = productos.find((x) => x.id === l.productoId)!
         return prod.componentes.map((k) => ({
           id: uid(), lineaId: l.id, estacionId: k.estacionId, nombre: k.nombre, parteDe: prod.componentes.length > 1 ? prod.nombre : undefined,
           cantidad: l.cantidad, mods: l.mods.map((x) => x.nombre),
-          comensal: comensales.find((x) => x.id === l.comensalId)?.nombre ?? 'Compartido',
+          comensal: comensales.find((x) => x.id === l.comensalId)?.nombre ?? 'Compartido', comensales: nombresDe(c, l),
           estado: itemsListos ? ('entregado' as const) : ('pendiente' as const),
         }))
       }),
@@ -254,8 +260,8 @@ export function datosDePrueba(ahora = new Date()): Datos {
       { id: 'schopero', nombre: 'Schop del atardecer', tipo: 'precio_fijo', valor: 3200, dias: [0, 1, 2, 3, 4, 5, 6], desde: '17:00', hasta: '20:00', categoriaIds: [], productoIds: ['schop'], activa: true },
       { id: 'cafe', nombre: 'Café de la mañana −20%', tipo: 'porcentaje', valor: 20, dias: [1, 2, 3, 4, 5], desde: '08:00', hasta: '12:00', categoriaIds: ['cafeteria'], productoIds: [], activa: true },
     ],
-    zonas: [{ id: 'salon', nombre: 'Salón' }, { id: 'terraza', nombre: 'Terraza' }, { id: 'bar', nombre: 'Bar' }],
-    mesas: mesasBase(),
+    zonas: ZONAS.map((z) => ({ ...z })),
+    mesas,
     reservas: [
       { id: uid(), nombre: 'Francisca Lagos', telefono: '+56 9 8765 4321', personas: 6, fechaHora: enMinutos(25), mesaIds: ['m-14'], nota: 'Cumpleaños, trae torta', estado: 'pendiente' },
       { id: uid(), nombre: 'Jorge Tapia', telefono: '+56 9 5555 1234', personas: 2, fechaHora: enMinutos(180), mesaIds: ['m-1'], estado: 'pendiente' },

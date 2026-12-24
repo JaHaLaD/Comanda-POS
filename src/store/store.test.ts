@@ -9,6 +9,7 @@ vi.hoisted(() => {
 })
 import { borradores, saldoCuenta, saldos, totalCuenta, unidadesDePago } from '../domain/cuenta'
 import { cuentaDeMesa } from '../domain/mesas'
+import { ticketsDe } from '../domain/ticket'
 import type { PermisoAutorizacion } from '../domain/types'
 import { efectivoEsperado } from './admin'
 import { useStore } from './index'
@@ -73,7 +74,9 @@ describe('comandas', () => {
     const antes = [stock('whisky').central, stock('lata_coca').central]
     const mods = [{ pasoId: 'hielo', titulo: 'Hielo', opcionId: 'poco', nombre: 'Poco hielo', precio: 0 }]
     expect(S().agregarProducto(id, prod('combo_whisky'), { comensalId: null, cantidad: 2, mods })).toBeUndefined()
-    expect(S().enviarComanda(id, { alcohol: 'Primero', caliente: 'no va' })).toBeUndefined()
+    S().notaEstacion(id, 'alcohol', ' Primero ')
+    S().notaEstacion(id, 'caliente', 'no va')
+    expect(S().enviarComanda(id)).toBeUndefined()
     const k = S().comandas.at(-1)!
     expect(k.items.map((i) => [i.estacionId, i.cantidad, i.mods])).toEqual([['alcohol', 2, ['Poco hielo']], ['sin_alcohol', 2, []]])
     expect(k.notas).toEqual({ alcohol: 'Primero' })
@@ -85,12 +88,12 @@ describe('comandas', () => {
     expect(S().agregarProducto(id, prod('cheesecake'), { comensalId: null, cantidad: 4 })).toMatch(/Solo quedan 3/)
     S().configurar({ stockCero: 'advertir' })
     expect(S().agregarProducto(id, prod('salmon'), { comensalId: null })).toBeUndefined()
-    expect(S().enviarComanda(id, {})).toBeUndefined()
+    expect(S().enviarComanda(id)).toBeUndefined()
   })
   it('anular parcialmente devuelve insumos solo si no se empezó', () => {
     const id = abrir('m-3', 'Ana')
     S().agregarProducto(id, prod('coca'), { comensalId: null, cantidad: 3 })
-    S().enviarComanda(id, {})
+    S().enviarComanda(id)
     const tras = stock('lata_coca').central
     const l = () => cuenta(id).lineas[0]
     expect(S().anularLinea(id, l().id, 1, 'error', aut('aut_anular'))).toBeUndefined()
@@ -104,7 +107,7 @@ describe('comandas', () => {
     const antes = stock('lata_coca').sin_alcohol
     const id = abrir('m-3', 'Ana')
     S().agregarProducto(id, prod('coca'), { comensalId: null })
-    S().enviarComanda(id, {})
+    S().enviarComanda(id)
     expect(stock('lata_coca').sin_alcohol).toBe(antes - 1)
   })
   it('eliminar una estación traspasa sus productos', () => {
@@ -121,7 +124,7 @@ describe('cobro', () => {
     S().agregarProducto(id, prod('schop'), { comensalId: a })
     S().agregarProducto(id, prod('corona'), { comensalId: b })
     S().agregarProducto(id, prod('chorrillana'), { comensalId: null })
-    S().enviarComanda(id, {})
+    S().enviarComanda(id)
     return { id, a, b, c }
   }
   const pagar = (id: string, monto: number, comensalIds?: string[], extra = {}) =>
@@ -135,7 +138,7 @@ describe('cobro', () => {
     expect(S().retirarComensal(id, a)).toBeUndefined()
     S().agregarProducto(id, prod('papas_bravas'), { comensalId: null })
     expect(pagar(id, 100)).toMatch(/sin enviar/)
-    S().enviarComanda(id, {})
+    S().enviarComanda(id)
     expect(saldos(cuenta(id))[a]).toBe(0)
     S().asignarPadrino(id, b, cuenta(id).comensales[2].id)
     const u = unidadesDePago(cuenta(id)).find((x) => x.saldo > 0)!
@@ -178,6 +181,18 @@ describe('cobro', () => {
     S().cerrarCuenta(id)
     expect(S().cerrarCaja(1000)).toBeUndefined()
     expect(pagar(mesa().id, 1000)).toMatch(/caja está cerrada/)
+  })
+  it('la venta rápida divide la comanda por estación con su mensaje', () => {
+    const id = S().crearPedido('mostrador', { nombre: 'Camila' })
+    S().agregarProducto(id, prod('piscola'), { comensalId: null })
+    S().notaEstacion(id, 'alcohol', 'Para llevar')
+    S().notaEstacion(id, 'fria', 'no tiene productos')
+    expect(pagar(id, 6500)).toBeUndefined()
+    const ts = ticketsDe(S().comandas.at(-1)!, S().estaciones, S().usuarios)
+    expect(ts.map((t) => [t.area, t.mensaje, t.platos.length])).toEqual([['BARRA ALCOHOL', 'Para llevar', 1], ['BARRA SIN ALCOHOL', undefined, 1]])
+    expect(ts[0].cabecera).toEqual({ sector: 'Mostrador', clave: 'CLIENTE', valor: 'Camila' })
+    expect(ts[0].comensales).toEqual([])
+    expect(cuenta(id).notasEstacion).toBeUndefined()
   })
   it('retiro de efectivo exige autorización', () => {
     expect(S().moverEfectivo('retiro', 5000, 'gas')).toMatch(/autorización/)

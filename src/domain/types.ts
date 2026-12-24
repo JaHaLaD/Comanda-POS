@@ -287,6 +287,8 @@ export interface Cuenta {
   /** ahijado → padrino */
   padrinos: Record<string, string>
   subgrupos: Subgrupo[]
+  /** Mensajes por estación que saldrán con la próxima comanda. */
+  notasEstacion?: Record<string, string>
   partes?: { total: number; pagadas: number }
   consumoPersonalDe?: string
   abiertaEn: string
@@ -309,7 +311,17 @@ export interface ItemComanda {
   mods: string[]
   nota?: string
   comensal: string
+  /** Todos los involucrados; en un compartido, quienes lo comparten. */
+  comensales?: string[]
   estado: EstadoItem
+}
+
+/** Datos de ubicación tal como estaban al enviar la comanda. */
+export interface Cabecera {
+  sector: string
+  /** MESA, CLIENTE, VENTA… */
+  clave: string
+  valor: string
 }
 
 export interface Comanda {
@@ -318,6 +330,7 @@ export interface Comanda {
   cuentaId: string
   canal: Canal
   destino: string
+  cabecera?: Cabecera
   garzonId: string
   creadaEn: string
   notas: Record<string, string>

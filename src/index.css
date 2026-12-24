@@ -108,10 +108,21 @@
     linear-gradient(#000 0 0) top / 100% calc(100% - var(--r)) no-repeat;
 }
 
+/* Comanda de 40 columnas: la letra se ajusta para que la línea completa quepa en el ancho. */
+.papel { font: 500 min(.95rem, calc(100cqw / 24.2)) / 1.35 ui-monospace, 'Roboto Mono', 'DejaVu Sans Mono', monospace; white-space: pre; overflow: hidden; }
+.hoja-comandas { display: none; }
+
 @media print {
-  body * { visibility: hidden; }
-  dialog, dialog * { overflow: visible !important; }
-  .imprimible, .imprimible * { visibility: visible; color: #000; }
-  .imprimible { position: fixed; inset: 0 auto auto 0; width: 72mm; background: #fff; }
+  body:has(> .hoja-comandas) > :not(.hoja-comandas) { display: none; }
+  .hoja-comandas, .hoja-comandas * { color: #000; }
+  .hoja-comandas { display: block; width: 72mm; background: #fff; }
+  .hoja-comandas pre { margin: 0; font: 600 calc(72mm / 24.2) / 1.3 ui-monospace, 'Roboto Mono', 'DejaVu Sans Mono', monospace; white-space: pre; }
+  .hoja-comandas pre + pre { break-before: page; }
+  /* Se quita del flujo todo lo que no es el papel, para no gastar hojas de más. */
+  #root :not(:has(.imprimible), .imprimible, .imprimible *) { display: none; }
+  dialog:has(.imprimible) { position: absolute; inset: 0 auto auto 0; margin: 0; border-radius: 0; }
+  dialog:has(.imprimible), dialog :has(.imprimible) { max-height: none; padding: 0; overflow: visible; }
+  .imprimible, .imprimible * { color: #000; }
+  .imprimible { width: 72mm; background: #fff; }
   @page { margin: 4mm; }
 }

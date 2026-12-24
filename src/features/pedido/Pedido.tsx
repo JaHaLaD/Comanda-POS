@@ -4,12 +4,14 @@ import { activos, borradores, destinoDe, sumar, unidades, vigentes } from '../..
 import { grupoDe, nombreGrupo } from '../../domain/mesas'
 import { precioVigente } from '../../domain/promos'
 import { porciones } from '../../domain/stock'
+import { ticketsDe, type Ticket } from '../../domain/ticket'
 import type { Cuenta, Producto } from '../../domain/types'
 import { clp, normalizar, plural } from '../../lib/formato'
 import { usePuede, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
 import { ir, useAhora } from '../../ui/hooks'
 import { Boton, BotonIcono, Chip, Modal, Vacio } from '../../ui/kit'
+import { Comandas, imprimeAlEnviar } from '../produccion/Comandas'
 import { Comensales } from './Comensales'
 import { Modificadores } from './Modificadores'
 import { VerPedido } from './VerPedido'
@@ -28,7 +30,7 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
   const [ver, setVer] = useState(false)
   const [gestionar, setGestionar] = useState(false)
   const [servir, setServir] = useState(false)
-  const [notas, setNotas] = useState<Record<string, string>>({})
+  const [papel, setPapel] = useState<{ tickets: Ticket[]; enviada: boolean } | null>(null)
   const buscador = useRef<HTMLInputElement>(null)
 
   const mesa = s.mesas.find((m) => m.id === cuenta.mesaId)
@@ -49,6 +51,17 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
   const tocar = (p: Producto) => {
     if (p.pasos.length) return setArmando(p)
     resultado(s.agregarProducto(cuenta.id, p, { comensalId: elegido }))
+  }
+  const salir = () => ir(VOLVER[cuenta.canal])
+  const alEnviar = () => {
+    setVer(false)
+    const ultima = useStore.getState().comandas.filter((k) => k.cuentaId === cuenta.id).at(-1)
+    if (ultima && imprimeAlEnviar()) setPapel({ tickets: ticketsDe(ultima, s.estaciones, s.usuarios), enviada: true })
+    else salir()
+  }
+  const verComandas = () => {
+    setVer(false)
+    setPapel({ tickets: s.comandas.filter((k) => k.cuentaId === cuenta.id).flatMap((k) => ticketsDe(k, s.estaciones, s.usuarios)), enviada: false })
   }
   const liberar = async () => {
     if (await confirmar({ titulo: esMesa ? '¿Liberar la mesa?' : '¿Descartar el pedido?', detalle: 'No tiene consumos enviados.', accion: esMesa ? 'Liberar mesa' : 'Descartar', peligro: true })) {
@@ -161,7 +174,8 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
           onListo={(o) => { if (resultado(s.agregarProducto(cuenta.id, armando, { ...o, comensalId: elegido }))) setArmando(null) }}
         />
       )}
-      {ver && <VerPedido cuenta={cuenta} titulo={titulo} notas={notas} setNotas={setNotas} onCerrar={() => setVer(false)} onEnviado={() => { setVer(false); setNotas({}); ir(VOLVER[cuenta.canal]) }} />}
+      {ver && <VerPedido cuenta={cuenta} titulo={titulo} onCerrar={() => setVer(false)} onEnviado={alEnviar} onComandas={verComandas} />}
+      {papel && <Comandas tickets={papel.tickets} titulo={titulo} auto={papel.enviada} onCerrar={() => { setPapel(null); if (papel.enviada) salir() }} />}
       {gestionar && <Comensales cuenta={cuenta} onCerrar={() => setGestionar(false)} />}
       {servir && listos.length > 0 && (
         <Modal

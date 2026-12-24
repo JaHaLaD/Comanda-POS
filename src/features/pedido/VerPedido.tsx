@@ -1,4 +1,4 @@
-import { ArrowRightLeft, Ban, MessageSquareText, Pencil, Send } from 'lucide-react'
+import { ArrowRightLeft, Ban, MessageSquareText, Pencil, Send, TicketCheck } from 'lucide-react'
 import { useState } from 'react'
 import { borradores, brutoLinea, sumar, totalLinea, unidades, vigentes } from '../../domain/cuenta'
 import type { Cuenta, EstadoItem, Linea } from '../../domain/types'
@@ -13,13 +13,14 @@ const NOMBRE_ESTADO: Record<EstadoItem, string> = { pendiente: 'En cola', prepar
 const ORDEN: EstadoItem[] = ['pendiente', 'preparando', 'listo', 'entregado']
 const FRASES = ['Primero las entradas', 'Salir todo junto', 'Esperar aviso', 'Urgente', 'Para llevar']
 
-export function VerPedido({ cuenta, titulo, notas, setNotas, onCerrar, onEnviado }: {
-  cuenta: Cuenta; titulo: string; notas: Record<string, string>; setNotas: (n: Record<string, string>) => void; onCerrar: () => void; onEnviado: () => void
+export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
+  cuenta: Cuenta; titulo: string; onCerrar: () => void; onEnviado: () => void; onComandas: () => void
 }) {
   const s = useStore()
   const puede = usePuede()
   const [accion, setAccion] = useState<{ tipo: 'nota' | 'mover' | 'anular'; linea: Linea } | null>(null)
-  const [verNotas, setVerNotas] = useState(Object.keys(notas).length > 0)
+  const notas = cuenta.notasEstacion ?? {}
+  const [verNotas, setVerNotas] = useState(Object.values(notas).some(Boolean))
   const lineas = vigentes(cuenta)
   const nuevos = borradores(cuenta)
   const mostrador = cuenta.canal === 'mostrador'
@@ -44,10 +45,10 @@ export function VerPedido({ cuenta, titulo, notas, setNotas, onCerrar, onEnviado
             <dt className="text-lg font-bold">Total con propina</dt><dd className="text-right text-lg font-extrabold">{clp(total + propina)}</dd>
           </dl>
           {mostrador ? (
-            puede('cobrar') ? <Boton tam="lg" className="min-h-18 w-full text-xl" onClick={() => ir(`cobro/${cuenta.id}`)}>Cobrar {clp(total)}</Boton>
+            puede('cobrar') ? <Boton tam="lg" className="min-h-18 w-full text-xl" onClick={() => ir(`cobro/${cuenta.id}/pagar`)}>Cobrar {clp(total)}</Boton>
               : <p className="text-center text-tinta2">Pide a caja que cobre este pedido.</p>
           ) : nuevos.length ? (
-            <Boton tam="lg" className="min-h-18 w-full text-xl" onClick={() => { if (resultado(s.enviarComanda(cuenta.id, notas), 'Comanda enviada')) onEnviado() }}><Send /> Enviar Comanda a Cocina</Boton>
+            <Boton tam="lg" className="min-h-18 w-full text-xl" onClick={() => { if (resultado(s.enviarComanda(cuenta.id), 'Comanda enviada')) onEnviado() }}><Send /> Enviar Comanda a Cocina</Boton>
           ) : (
             <Boton variante="cuenta" tam="lg" className="w-full" onClick={() => { const pide = cuenta.estado !== 'pidiendo_cuenta'; s.pedirCuenta(cuenta.id, pide); if (pide) ir(`cobro/${cuenta.id}`) }}>
               {cuenta.estado === 'pidiendo_cuenta' ? 'Seguir atendiendo' : 'Pedir la cuenta'}
@@ -90,9 +91,10 @@ export function VerPedido({ cuenta, titulo, notas, setNotas, onCerrar, onEnviado
             </ul>
           </section>
         ))}
+        {s.comandas.some((k) => k.cuentaId === cuenta.id) && <Boton variante="suave" className="w-full" onClick={onComandas}><TicketCheck size={20} /> Ver o reimprimir comandas</Boton>}
         {!lineas.length && <p className="py-6 text-center text-tinta2">El pedido quedó vacío.</p>}
 
-        {nuevos.length > 0 && !mostrador && (
+        {nuevos.length > 0 && (
           <section>
             <Boton variante="borde" className="w-full" aria-expanded={verNotas} onClick={() => setVerNotas(!verNotas)}><MessageSquareText size={20} /> Nota a Estación / Tiempos</Boton>
             {verNotas && (
@@ -104,9 +106,9 @@ export function VerPedido({ cuenta, titulo, notas, setNotas, onCerrar, onEnviado
                     <div key={e.id} className={activa ? '' : 'opacity-45'}>
                       <label className="block">
                         <span className="mb-1 block text-sm font-semibold">{e.nombre}{!activa && ' (sin productos)'}</span>
-                        <input disabled={!activa} value={activa ? (notas[e.id] ?? '') : ''} maxLength={120} onChange={(ev) => setNotas({ ...notas, [e.id]: ev.target.value })} placeholder={activa ? 'Escribe o elige una frase' : ''} className="min-h-12 w-full rounded-xl border-2 border-linea bg-panel px-3" />
+                        <input disabled={!activa} value={activa ? (notas[e.id] ?? '') : ''} maxLength={120} onChange={(ev) => s.notaEstacion(cuenta.id, e.id, ev.target.value)} placeholder={activa ? 'Escribe o elige una frase' : ''} className="min-h-12 w-full rounded-xl border-2 border-linea bg-panel px-3" />
                       </label>
-                      {activa && <div className="sin-barra mt-2 flex gap-2 overflow-x-auto">{FRASES.map((f) => <Chip key={f} className="text-sm" activo={notas[e.id] === f} onClick={() => setNotas({ ...notas, [e.id]: notas[e.id] === f ? '' : f })}>{f}</Chip>)}</div>}
+                      {activa && <div className="sin-barra mt-2 flex gap-2 overflow-x-auto">{FRASES.map((f) => <Chip key={f} className="text-sm" activo={notas[e.id] === f} onClick={() => s.notaEstacion(cuenta.id, e.id, notas[e.id] === f ? '' : f)}>{f}</Chip>)}</div>}
                     </div>
                   )
                 })}
