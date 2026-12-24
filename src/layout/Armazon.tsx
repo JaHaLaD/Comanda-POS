@@ -63,14 +63,14 @@ function Encabezado({ menu }: { menu?: () => void }) {
     <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-linea bg-panel px-3 sm:gap-4 sm:px-5">
       {menu && <BotonIcono titulo="Abrir módulos" onClick={menu} className="-ml-1 lg:hidden"><Menu /></BotonIcono>}
       <div className="min-w-0 flex-1">
-        <p className="truncate leading-tight font-bold [font-stretch:112%]">{config.nombreLocal}</p>
+        <p className="truncate text-sm leading-tight font-bold sm:text-base sm:[font-stretch:112%]">{config.nombreLocal}</p>
         <p className="truncate text-xs text-tinta2 sm:text-sm">
           Jornada {jornada.toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' })}
         </p>
       </div>
       {!enLinea && <span className="flex items-center gap-1 text-sm font-semibold text-tinta2" title="Sin internet: Comanda sigue funcionando en este equipo"><CloudOff size={18} /><span className="hidden sm:inline">Sin internet</span></span>}
       {config.canales.mesa && (
-        <div className="w-20 sm:w-32" title="Personas sentadas ahora / aforo máximo">
+        <div className="w-15 shrink-0 sm:w-32" title="Personas sentadas ahora / aforo máximo">
           <p className={`cifra flex items-center gap-1 text-sm font-bold ${lleno ? 'text-peligro' : ''}`}>
             <Users size={16} /><span className="sr-only">Aforo</span> {personas}/{config.aforoMaximo}
           </p>
@@ -94,10 +94,10 @@ function SelectorPerfil() {
 
   return (
     <>
-      <button type="button" onClick={() => setAbierto(true)} aria-label="Cambiar de perfil" className="flex min-h-11 max-w-40 items-center gap-2 rounded-xl bg-suave px-3 text-left sm:max-w-56">
+      <button type="button" onClick={() => setAbierto(true)} aria-label="Cambiar de perfil" className="flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-suave px-2.5 text-left sm:max-w-56 sm:gap-2 sm:px-3">
         <span className="min-w-0">
           <span className="block truncate text-sm leading-tight font-bold">{usuario.nombre.split(' ')[0]} <span className="cifra text-tinta2">{usuario.id}</span></span>
-          <span className="block truncate text-xs text-tinta2">{perfil(usuario.perfilId)}</span>
+          <span className="hidden truncate text-xs text-tinta2 sm:block">{perfil(usuario.perfilId)}</span>
         </span>
         <ChevronDown size={18} className="shrink-0" />
       </button>

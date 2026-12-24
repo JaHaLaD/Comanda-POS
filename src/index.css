@@ -77,6 +77,8 @@
   :focus-visible { outline: 3px solid var(--cuenta); outline-offset: 2px; }
   /* 16 px evita que iOS haga zoom al enfocar un campo. */
   input, select, textarea { font-size: 16px; }
+  /* Sin esto, un campo ancho estira la columna y la página se sale de la pantalla en celulares. */
+  .grid > *, fieldset { min-width: 0; }
   h1, h2, h3 { font-stretch: 112%; font-weight: 750; letter-spacing: -0.01em; text-wrap: balance; }
   dialog { color: inherit; max-width: none; max-height: none; }
   dialog::backdrop { background: rgb(8 14 12 / 0.55); }

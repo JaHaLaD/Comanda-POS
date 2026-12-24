@@ -76,7 +76,7 @@ const CAJA = 'w-full rounded-xl border-2 border-linea bg-panel px-3 min-h-12 tex
 
 export function Campo({ etiqueta, ayuda, className = '', ...p }: InputHTMLAttributes<HTMLInputElement> & { etiqueta: string; ayuda?: string }) {
   return (
-    <label className={`block ${className}`}>
+    <label className={`block min-w-0 ${className}`}>
       <span className="mb-1 block text-sm font-semibold">{etiqueta}</span>
       <input className={CAJA} {...p} />
       {ayuda && <span className="mt-1 block text-sm text-tinta2">{ayuda}</span>}
@@ -98,7 +98,7 @@ export function CampoNumero({
 
 export function Lista({ etiqueta, className = '', children, ...p }: SelectHTMLAttributes<HTMLSelectElement> & { etiqueta: string }) {
   return (
-    <label className={`block ${className}`}>
+    <label className={`block min-w-0 ${className}`}>
       <span className="mb-1 block text-sm font-semibold">{etiqueta}</span>
       <select className={CAJA} {...p}>{children}</select>
     </label>
