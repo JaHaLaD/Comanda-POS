@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 
 const [edge, perfil, papel] = process.argv.slice(2)
-const p = spawn(edge, ['--app=http://localhost:7080/', `--user-data-dir=${perfil}`, '--kiosk-printing', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=9333'])
+const p = spawn(edge, ['--enable-logging=stderr', '--app=http://localhost:7080/', `--user-data-dir=${perfil}`, '--kiosk-printing', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=9333'])
+p.stderr.on('data', (d) => { const x = String(d).split('\n').filter((l) => /print/i.test(l)); if (x.length) console.error(x.join('\n').slice(0, 600)) })
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 let salida = 1
 try {
@@ -22,7 +23,10 @@ try {
   console.log('ok · Edge abre Comanda')
   void pedir(2, 'window.print()')
   for (let i = 0; i < 40 && !(existsSync(papel) && statSync(papel).size > 1000); i++) await espera(500)
-  if (!existsSync(papel)) throw new Error('No salió nada por la impresora')
+  if (!existsSync(papel)) {
+    console.error((await fetch('http://127.0.0.1:9333/json').then((r) => r.json())).map((x) => `${x.type} ${x.url}`).join('\n'))
+    throw new Error('No salió nada por la impresora')
+  }
   console.log(`ok · imprime solo, sin ventana de confirmación (${statSync(papel).size} bytes)`)
   salida = 0
 } catch (e) { console.error('FALLA ·', e.message) }

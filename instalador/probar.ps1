@@ -60,19 +60,6 @@ Responde 30 | Out-Null
 Ok (Get-ChildItem "$Datos\respaldos\*.respaldo") 'al actualizar respalda antes'
 Node instalador/probar.mjs actualización $Memoria
 
-$papel = "$env:TEMP\comanda-papel.pdf"
-try {
-  Start-Service Spooler
-  Add-PrinterPort -Name $papel
-  Add-Printer -Name 'Impresora de prueba' -DriverName 'Microsoft Print To PDF' -PortName $papel
-  (New-Object -ComObject WScript.Network).SetDefaultPrinter('Impresora de prueba')
-  $hay = $true
-} catch { $hay = $false; Write-Host "::warning::No se pudo crear la impresora de prueba: $_" }
-if ($hay) {
-  $edge = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe').'(default)'
-  Node instalador/probar-impresion.mjs $edge "$env:TEMP\comanda-edge" $papel
-}
-
 Correr "$Programa\Desinstalar.exe" "/S _?=$Programa"
 Ok (-not (Get-ScheduledTask 'Comanda Servidor' -ErrorAction SilentlyContinue)) 'al desinstalar no queda corriendo'
 Ok (-not (Get-NetFirewallRule -DisplayName 'Comanda Servidor' -ErrorAction SilentlyContinue)) 'ni deja abierto el cortafuegos'

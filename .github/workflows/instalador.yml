@@ -44,3 +44,17 @@ jobs:
       - name: Instalar, usar, caerse, actualizar y desinstalar en Windows
         shell: pwsh
         run: instalador/probar.ps1 instalador-listo/ComandaInstalador.exe
+
+  imprimir:
+    needs: armar
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ComandaInstalador
+          path: instalador-listo
+      - name: Imprimir sin confirmación
+        shell: pwsh
+        run: instalador/probar-impresion.ps1 instalador-listo/ComandaInstalador.exe
