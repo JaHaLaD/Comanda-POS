@@ -79,7 +79,11 @@ npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender
 - **Reglas de dinero.** `servidor/reglas.ts` exige otra vez permisos y aprobaciones: cobrar, descontar, anular, retirar, editar el plano y cerrar con saldo.
 - **Dirección fija.** El navegador guarda datos y llave por dirección: si cambia la IP del PC, hay que autorizar los equipos de nuevo. Conviene reservarla en el router.
 - **Registro.** Ingresos, equipos e intentos rechazados, en Configuración → Registro de accesos.
-- **Pendiente.** Instalador de Windows, respaldos y traspaso de datos.
+- **Instalador de Windows.** `npm run build:local && instalador/armar.sh` crea `dist-instalador/ComandaInstalador.exe` (requiere `makensis`). El flujo «Instalador de Windows» lo arma y lo prueba en un Windows real con `instalador/probar.ps1`. Instala el programa en `Program Files\Comanda` y los datos en `ProgramData\Comanda`; el servidor corre desde el arranque como tarea programada con la cuenta sin privilegios LOCAL SERVICE, y vuelve solo en menos de un minuto si se cae. Desinstalar conserva los datos. El archivo no está firmado: Windows advierte al abrirlo.
+- **Respaldos.** Uno al día, cifrado (AES-256-GCM), en `ProgramData\Comanda\respaldos` y en cada unidad que tenga una carpeta `ComandaRespaldos`. Se abren solo con la clave de recuperación (Configuración → Respaldos) y se cargan en un servidor recién instalado.
+- **Impresión.** El equipo con «Imprimir las comandas de todos los equipos» saca en papel lo que llega de los demás. `Comanda.exe` abre Edge con `--kiosk-printing`: imprime en la impresora predeterminada, sin preguntar.
+- **Sin acceso.** «Código de emergencia», en el menú Inicio, crea un código si ningún equipo puede entrar.
+- **Pendiente.** Traspaso de datos desde Supabase.
 - **Misma regla en dos lugares.** Mientras exista Supabase, `servidor/nucleo.ts` y `supabase/*.sql` deben cambiar juntos.
 
 ## Nube (Supabase)

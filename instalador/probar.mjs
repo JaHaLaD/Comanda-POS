@@ -43,5 +43,5 @@ if (fase === 'crear') {
   const token = await entrar()
   ok(token, `${fase}: el equipo sigue autorizado y el PIN funciona`)
   const s = await pedir('sincronizar', { p_movimientos: [], p_cursor: 0, p_token: token })
-  ok(s.filas?.some((f) => f.datos.nombreLocal === 'La Esquina'), `${fase}: los datos siguen ahí`)
+  ok(s.filas?.some((f) => f.t === 'config' && f.datos.nombreLocal === 'La Esquina'), `${fase}: los datos siguen ahí`)
 }
