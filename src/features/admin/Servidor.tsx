@@ -1,6 +1,5 @@
 import { MonitorSmartphone, Plus } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { encode } from 'uqr'
 import { fechaHora } from '../../lib/formato'
 import { llamar, SIN_RED } from '../../nube/cliente'
 import { usePuerta } from '../../nube/local'
@@ -8,6 +7,7 @@ import { SIN_SERVIDOR } from '../../nube/modo'
 import { leerToken } from '../../store/almacen'
 import { confirmar, resultado } from '../../ui/avisos'
 import { Boton, Modal, Panel } from '../../ui/kit'
+import { Qr } from '../../ui/Qr'
 
 interface Equipo { id: string; nombre: string; creado: number; visto: number; este: boolean }
 export const pedirServidor = async <T extends object>(f: string, datos: object = {}): Promise<T | string> => {
@@ -56,12 +56,6 @@ export function Servidor() {
       {codigo && <Autorizar codigo={codigo.codigo} onCerrar={() => { setCodigo(undefined); void cargar() }} />}
     </Panel>
   )
-}
-
-function Qr({ texto, nombre }: { texto: string; nombre: string }) {
-  const { data, size } = encode(texto, { border: 2, ecc: 'M' })
-  const d = data.flatMap((fila, y) => fila.map((v, x) => (v ? `M${x} ${y}h1v1h-1z` : ''))).join('')
-  return <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label={nombre} shapeRendering="crispEdges" className="mx-auto my-3 w-48 rounded-xl bg-white"><path d={d} fill="#000" /></svg>
 }
 
 function Autorizar({ codigo, onCerrar }: { codigo: string; onCerrar: () => void }) {

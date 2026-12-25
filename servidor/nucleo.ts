@@ -2,8 +2,9 @@ import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeE
 import { backup, DatabaseSync } from 'node:sqlite'
 import { aplicarEn, TABLAS, type Cambio, type Fila, type Movimiento } from '../src/domain/movimientos'
 import { puede } from '../src/domain/permisos'
+import { fichaDe, olvidar, olvidarComanda, type FichaCliente } from '../src/domain/reparto'
 import { Rechazo, revisar } from './reglas'
-import type { Autorizacion, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario } from '../src/domain/types'
+import type { Autorizacion, Comanda, Cuenta, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario } from '../src/domain/types'
 
 /**
  * Los datos y las reglas del local. No sabe de red: eso está en http.ts. Todo lo que llega de un equipo se trata como
@@ -27,7 +28,7 @@ const COMPARTIDAS = new Set<string>(Object.values(TABLAS))
 const CON_ORDEN = new Set(['estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas'])
 
 /** Lo que se vende u ocurre en el día a día; el resto es la configuración del local. */
-const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras', 'cierres')"
+const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras', 'cierres', 'salidas')"
 
 const huella = (x: string) => createHash('sha256').update(x).digest('hex')
 const texto = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice(0, max) : '')
@@ -50,6 +51,7 @@ export function abrirLocal(archivo: string) {
       t text not null, id text not null, datos text not null, borrado int not null default 0, rev int not null, orden int not null, cambiado int not null,
       primary key (t, id)) strict;
     create index if not exists filas_rev on filas (rev);
+    create index if not exists filas_cliente on filas (json_extract(datos, '$.cliente.clave')) where t = 'cuentas';
     create table if not exists pins (usuario_id text primary key, sal text not null, clave blob not null, fallos int not null default 0, hasta int not null default 0) strict;
     create table if not exists equipos (id text primary key, nombre text not null, llave text not null unique, creado int not null, visto int not null, anulado int) strict;
     create table if not exists codigos (codigo text primary key, vence int not null) strict;
@@ -111,6 +113,9 @@ export function abrirLocal(archivo: string) {
     t, id, JSON.stringify(datos), borrado ? 1 : 0, n, n, Date.now())
   }
   const lista = <T>(t: string) => todos<{ datos: string }>('select datos from filas where t = ? and borrado = 0 order by orden', t).map((x) => JSON.parse(x.datos) as T)
+
+  const cuentasDe = (clave: unknown, max: number) =>
+    typeof clave !== 'string' || !/^\d{8,9}$/.test(clave) ? [] : todos<{ datos: string }>("select datos from filas where t = 'cuentas' and borrado = 0 and json_extract(datos, '$.cliente.clave') = ? order by orden desc limit ?", clave, max).map((x) => JSON.parse(x.datos) as Cuenta)
 
   // ---------- Personas y PIN ----------
   const usuario = (id: string) => { const f = leer('usuarios', id); return f && !f.borrado ? (f.datos as Usuario) : undefined }
@@ -236,13 +241,14 @@ export function abrirLocal(archivo: string) {
     // Lo antiguo ya cerrado queda en el PC y no ocupa espacio en los equipos.
     const fs = todos<{ t: string; id: string; datos: string; borrado: number; rev: number; orden: number }>(`
       select t, id, datos, borrado, rev, orden from filas where rev > ? and (
-        t not in ('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras', 'cierres')
+        t not in ('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras', 'cierres', 'salidas')
         or cambiado > case when t in ('reservas', 'cuentas', 'comandas') then ? else ? end
         or (t = 'reservas' and json_extract(datos, '$.estado') = 'pendiente')
         or (t = 'cuentas' and json_extract(datos, '$.estado') in ('abierta', 'pidiendo_cuenta'))
         or (t = 'compras' and (cambiado > ? or (json_extract(datos, '$.incompleta') and json_extract(datos, '$.reclamo') is null)
           or exists (select 1 from json_each(datos, '$.lineas') where json_extract(value, '$.vence') > ?)))
         or (t = 'cajas' and json_extract(datos, '$.cerradaEn') is null)
+        or (t = 'salidas' and json_extract(datos, '$.rendidaEn') is null)
         or (t = 'turnos' and json_extract(datos, '$.fin') is null))
       order by rev limit ${PAGINA}`, cursor, d8, d31, Date.now() - 90 * DIA, new Date(d31).toISOString().slice(0, 10))
     const mas = fs.length === PAGINA
@@ -398,6 +404,27 @@ export function abrirLocal(archivo: string) {
       }
       escribir('autorizaciones', autorizacion.id, autorizacion)
       return { ...(error && { error }), autorizacion }
+    }),
+    /** Solo quien toma pedidos puede ver la ficha de un cliente, y de a un teléfono por vez. */
+    buscar_cliente: (equipo: Equipo, p: Objeto): { ficha?: FichaCliente } | Falla => {
+      const yo = quien(equipo, p.p_token)
+      if (!yo) return SIN_SESION
+      if (!autorizado(yo, 'pedidos')) return { error: 'Tu perfil no puede ver clientes.' }
+      return { ficha: fichaDe(cuentasDe(p.p_clave, 60)) }
+    },
+    /** Deja las ventas y quita nombre, teléfono y dirección. Los respaldos anteriores los conservan hasta que se renuevan. */
+    borrar_cliente: (equipo: Equipo, p: Objeto): { ok: true } | Falla => juntos(() => {
+      const yo = quien(equipo, p.p_token)
+      if (!yo) return SIN_SESION
+      if (!autorizado(yo, 'configurar')) return { error: 'Solo quien configura el local puede borrar clientes.' }
+      const cs = cuentasDe(p.p_clave, -1)
+      if (cs.some((c) => c.estado !== 'cerrada' && c.estado !== 'anulada')) return { error: 'Tiene un pedido en curso. Bórralo cuando se cierre.' }
+      for (const c of cs) {
+        escribir('cuentas', c.id, olvidar(c))
+        for (const k of todos<{ datos: string }>("select datos from filas where t = 'comandas' and borrado = 0 and json_extract(datos, '$.cuentaId') = ?", c.id)) { const v = JSON.parse(k.datos) as Comanda; escribir('comandas', v.id, olvidarComanda(v)) }
+      }
+      anotar('cliente_borrado', equipo.id, yo)
+      return { ok: true }
     }),
     guardar_usuario: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, (yo): { id: string } | Falla => {
       const u = esObjeto(p.p_usuario) ? p.p_usuario : {}
@@ -638,7 +665,7 @@ export function abrirLocal(archivo: string) {
 
 /** Cuándo terminó algo que ya se cerró. Lo que sigue en curso cuenta como de ahora. */
 function fechaDe(t: string, v: Objeto): number {
-  const f = t === 'cuentas' || t === 'cajas' ? v.cerradaEn : t === 'comandas' ? v.creadaEn : t === 'turnos' ? v.fin : t === 'reservas' && v.estado !== 'pendiente' ? v.fechaHora : ['autorizaciones', 'movimientos_stock', 'compras', 'cierres'].includes(t) ? v.fecha : undefined
+  const f = t === 'cuentas' || t === 'cajas' ? v.cerradaEn : t === 'comandas' ? v.creadaEn : t === 'turnos' ? v.fin : t === 'reservas' && v.estado !== 'pendiente' ? v.fechaHora : ['autorizaciones', 'movimientos_stock', 'compras', 'cierres', 'salidas'].includes(t) ? v.fecha : undefined
   const n = Date.parse(f)
   return Number.isFinite(n) ? Math.min(n, Date.now()) : Date.now()
 }
@@ -652,7 +679,7 @@ function validarForma(m: Movimiento): void {
       || (entera ? c.op !== 'alta' && c.op !== 'baja' : typeof ruta[0] !== 'string') || (entera && c.op === 'alta' && !esObjeto(c.v)) || (c.op === 'sumar' && !Number.isFinite(c.v)))
       throw new Rechazo('El cambio no es válido.')
     // «lineas», «pagos» e «items» solo se tocan de a uno: reemplazar la lista completa saltaría las reglas.
-    if (!entera && ['lineas', 'pagos', 'items', 'movimientos'].includes(ruta[0] as string) && (typeof ruta[1] !== 'object' || (c.op === 'alta' && ruta.length === 2 && (!esObjeto(c.v) || c.v.id !== ruta[1].id))))
+    if (!entera && ['lineas', 'pagos', 'items', 'movimientos', 'paradas'].includes(ruta[0] as string) && (typeof ruta[1] !== 'object' || (c.op === 'alta' && ruta.length === 2 && (!esObjeto(c.v) || c.v.id !== ruta[1].id))))
       throw new Rechazo('El cambio no es válido.')
   }
 }
@@ -663,5 +690,5 @@ const rutaValida = (r: unknown): boolean =>
 /** Lo único que un equipo puede pedir. */
 export const FUNCIONES = [
   'crear_local', 'leer_equipo', 'iniciar_turno', 'cerrar_sesion', 'autorizar_accion', 'guardar_usuario', 'guardar_perfil', 'sincronizar',
-  'registro_listar', 'registro_visto', 'equipos_listar', 'equipos_codigo', 'equipos_anular',
+  'buscar_cliente', 'borrar_cliente', 'registro_listar', 'registro_visto', 'equipos_listar', 'equipos_codigo', 'equipos_anular',
 ] as const

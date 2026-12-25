@@ -1,6 +1,6 @@
 import { ArrowLeft, BellRing, ChevronUp, Receipt, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
-import { activos, borradores, destinoDe, sumar, unidades, vigentes } from '../../domain/cuenta'
+import { activos, borradores, destinoDe, envioDe, sumar, unidades, vigentes } from '../../domain/cuenta'
 import { grupoDe, nombreGrupo } from '../../domain/mesas'
 import { precioVigente } from '../../domain/promos'
 import { porciones } from '../../domain/stock'
@@ -19,7 +19,7 @@ import { Modificadores } from './Modificadores'
 import { BarraFijar, nombreDestino, ParaQuien, unidadesDe, type Destino } from './ParaQuien'
 import { VerPedido } from './VerPedido'
 
-const VOLVER = { mesa: 'mesas', mostrador: 'venta', delivery: 'pedidos', retiro: 'pedidos', habitacion: 'pedidos' }
+const VOLVER = { mesa: 'mesas', mostrador: 'venta', delivery: 'pedidos', retiro: 'pedidos', habitacion: 'pedidos', app: 'pedidos' }
 
 export function Pedido({ cuenta }: { cuenta: Cuenta }) {
   const s = useStore()
@@ -94,8 +94,8 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
             <h1 className="truncate text-xl leading-tight">{titulo}</h1>
             <p className="truncate text-sm text-tinta2">{esMesa ? plural(gente.length, 'comensal', 'comensales') : (cuenta.cliente?.direccion ?? `Pedido #${cuenta.folio}`)}{cuenta.estado === 'pidiendo_cuenta' && ' · pidió la cuenta'}</p>
           </div>
-          {!lineas.some((l) => l.estado === 'comandada') && <BotonIcono titulo={esMesa ? 'Liberar mesa' : 'Descartar pedido'} onClick={liberar}><Trash2 size={21} /></BotonIcono>}
-          {lineas.some((l) => l.estado === 'comandada') && (
+          {!cuenta.app && !lineas.some((l) => l.estado === 'comandada') && <BotonIcono titulo={esMesa ? 'Liberar mesa' : 'Descartar pedido'} onClick={liberar}><Trash2 size={21} /></BotonIcono>}
+          {!cuenta.app && lineas.some((l) => l.estado === 'comandada') && (
             <Boton variante="cuenta" tam="sm" onClick={() => ir(`cobro/${cuenta.id}`)}><Receipt size={18} /> {puede('cobrar') ? 'Cobrar' : 'Cuenta'}</Boton>
           )}
         </div>
@@ -174,8 +174,8 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
         </div>
         <div className="flex items-center gap-3 border-t border-linea bg-panel p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-4">
           <div className="min-w-0 flex-1 leading-tight">
-            <p className="cifra text-2xl font-extrabold">{clp(sumar(lineas))}</p>
-            <p className="cifra text-sm text-tinta2">{plural(unidades(lineas), 'ítem', 'ítems')}{nuevos.length > 0 && <strong className="text-tinta"> · {unidades(nuevos)} por enviar</strong>}</p>
+            <p className="cifra text-2xl font-extrabold">{clp(cuenta.app ? cuenta.app.total : sumar(lineas) + envioDe(cuenta))}</p>
+            <p className="cifra text-sm text-tinta2">{plural(unidades(lineas), 'ítem', 'ítems')}{nuevos.length > 0 && <strong className="text-tinta"> · {unidades(nuevos)} por enviar</strong>}{cuenta.app ? ' · total de la app' : envioDe(cuenta) > 0 && ` · con envío ${clp(envioDe(cuenta))}`}</p>
           </div>
           <Boton tam="lg" disabled={!lineas.length} onClick={() => setVer(true)}>Ver Pedido <ChevronUp /></Boton>
         </div>

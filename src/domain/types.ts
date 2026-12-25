@@ -1,13 +1,17 @@
 /** Todas las fechas son ISO 8601 y todos los montos son pesos chilenos enteros. */
 
-export type Canal = 'mesa' | 'mostrador' | 'delivery' | 'retiro' | 'habitacion'
+export type Canal = 'mesa' | 'mostrador' | 'delivery' | 'retiro' | 'habitacion' | 'app'
 export type TipoLocal = 'bar' | 'cafeteria' | 'restobar' | 'restaurante' | 'hotel'
 
 export interface Config {
   nombreLocal: string
   tipo: TipoLocal
   aforoMaximo: number
-  canales: Record<Canal, boolean>
+  /** «app» llegó después: sin definir, sigue al delivery. */
+  canales: Record<Exclude<Canal, 'app'>, boolean> & { app?: boolean }
+  reparto?: Partial<ConfigReparto>
+  /** Apps de delivery externas y la comisión que cobra cada una. */
+  apps?: AppExterna[]
   bodega: 'unica' | 'multi'
   stockCero: 'bloquear' | 'advertir'
   apertura: 'directa' | 'comensales'
@@ -35,10 +39,38 @@ export interface Config {
   modoPruebas: boolean
 }
 
+export interface SectorReparto { id: string; nombre: string; precio: number }
+export interface Repartidor {
+  id: string
+  nombre: string
+  /** Su perfil en Equipo, si marca las entregas desde su celular. */
+  usuarioId?: string
+}
+export interface AppExterna { id: string; nombre: string; comision: number }
+export interface ConfigReparto {
+  cobro: 'fijo' | 'sector' | 'mano'
+  precioFijo: number
+  sectores: SectorReparto[]
+  /** Quién se queda con lo que se cobra por el envío. */
+  envioPara: 'local' | 'repartidor' | 'parte'
+  /** Con «parte»: lo que gana el repartidor por entrega. */
+  pagoEntrega: number
+  /** Formas de rendir que se ofrecen al despachar. */
+  rinde: { pedido: boolean; salida: boolean; turno: boolean }
+  celular: boolean
+  repartidores: Repartidor[]
+  /** Se agrega a la dirección para que el mapa no la busque en otra ciudad. */
+  ciudad: string
+  qr: boolean
+  minutosDelivery: number
+  minutosRetiro: number
+}
+
 export type Permiso =
   | 'mesas'
   | 'venta_rapida'
   | 'pedidos'
+  | 'reparto'
   | 'cobrar'
   | 'caja'
   | 'produccion'
@@ -294,7 +326,7 @@ export interface Linea {
   costoUnit?: number
 }
 
-export type MetodoPago = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'habitacion'
+export type MetodoPago = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'habitacion' | 'app'
 
 export interface Pago {
   id: string
@@ -310,6 +342,8 @@ export interface Pago {
   recibido?: number
   habitacion?: string
   etiqueta: string
+  /** Lo cobró el repartidor en esta salida. */
+  salidaId?: string
   cubre: Record<string, number>
 }
 
@@ -323,7 +357,51 @@ export interface Cliente {
   nombre: string
   telefono?: string
   direccion?: string
+  referencia?: string
   habitacion?: string
+  /** Últimas cifras del teléfono, para reconocerlo aunque se escriba distinto. */
+  clave?: string
+}
+
+/** Lo propio de un pedido que se entrega o se retira. */
+export interface Reparto {
+  /** Lo que paga el cliente por el envío. Va aparte del consumo. */
+  envio: number
+  sector?: string
+  /** Hora prometida. */
+  para?: string
+  previsto?: MetodoPago
+  pagaCon?: number
+  salidaId?: string
+  /** Lo que gana el repartidor por esta entrega. */
+  pago?: number
+  entregadoEn?: string
+  intentos?: number
+}
+/** Venta hecha en PedidosYa, Uber Eats, Rappi… La app cobra al cliente y le paga después al local. */
+export interface VentaApp { id: string; nombre: string; codigo?: string; total: number; comision: number }
+
+export interface Parada { id: string; resultado?: 'entregado' | 'fallido'; metodo?: MetodoPago }
+/** Un repartidor que sale con uno o más pedidos y rinde al volver. */
+export interface Salida {
+  id: string
+  fecha: string
+  cajaId: string
+  repartidorId: string
+  repartidor: string
+  /** Quien la despachó. */
+  usuarioId: string
+  /** Perfil del repartidor, si usa su celular. */
+  conductorId?: string
+  /** Efectivo que lleva para dar vuelto. */
+  cambio: number
+  turno?: boolean
+  paradas: Parada[]
+  rendidaEn?: string
+  rendidaPor?: string
+  pago?: number
+  debe?: number
+  entregado?: number
 }
 
 export interface Cuenta {
@@ -345,6 +423,8 @@ export interface Cuenta {
   partes?: { total: number; pagadas: number }
   consumoPersonalDe?: string
   prestamos?: Prestamo[]
+  reparto?: Reparto
+  app?: VentaApp
   abiertaEn: string
   ultimoPedidoEn?: string
   cerradaEn?: string
@@ -425,6 +505,10 @@ export interface Arqueo {
   redondeo: number
   ingresos: number
   retiros: number
+  /** Pagado a repartidores, lo que faltó o sobró al rendir y el vuelto que aún llevan. */
+  repartidores?: number
+  difReparto?: number
+  enCalle?: number
   esperado: number
   contado: number
 }
@@ -448,6 +532,10 @@ export interface Cierre {
   descuentos: number
   anulados: { cantidad: number; monto: number }
   productos: { categoria: string; cantidad: number; monto: number; items: { nombre: string; cantidad: number; monto: number }[] }[]
+  /** Los reportes anteriores a Delivery no traen lo que sigue. */
+  envios?: number
+  repartidores?: { nombre: string; entregas: number; efectivo: number; pago: number; diferencia: number }[]
+  apps?: { nombre: string; pedidos: number; bruto: number; comision: number }[]
   inventario: { insumos: number; bajos: PorReponer[]; criticos: PorReponer[]; porVencer: { nombre: string; cantidad: string; vence: string; dias: number }[] }
 }
 
@@ -525,6 +613,7 @@ export interface Datos {
   comandas: Comanda[]
   cajas: Caja[]
   cierres: Cierre[]
+  salidas: Salida[]
   contadores: { cuenta: number; comanda: number }
   vistaMesas: Record<string, 'cuadricula' | 'plano'>
 }

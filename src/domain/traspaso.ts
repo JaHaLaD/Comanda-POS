@@ -5,14 +5,15 @@ import type { Datos, Perfil, Usuario } from './types'
 
 const LISTAS = [
   'usuarios', 'perfiles', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'movimientosStock', 'categorias', 'productos', 'promociones',
-  'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'compras', 'cierres',
+  'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'compras', 'cierres', 'salidas',
 ] as const satisfies (keyof Datos)[]
-const DE_VENTAS = ['turnos', 'autorizaciones', 'movimientosStock', 'compras', 'reservas', 'cuentas', 'comandas', 'cajas', 'cierres'] as const satisfies (keyof Datos)[]
+const DE_VENTAS = ['turnos', 'autorizaciones', 'movimientosStock', 'compras', 'reservas', 'cuentas', 'comandas', 'cajas', 'cierres', 'salidas'] as const satisfies (keyof Datos)[]
 
 /** Las listas que se agregaron después no vienen en los respaldos antiguos. */
 export function completar(d: Partial<Datos>): void {
   d.compras ??= []
   d.cierres ??= []
+  d.salidas ??= []
 }
 
 export function leerArchivo(texto: string): Datos | { error: string } {

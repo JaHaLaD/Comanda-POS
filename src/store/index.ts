@@ -11,11 +11,12 @@ import { ahoraIso, SINC_INICIAL, type Base, type Get, type Set } from './base'
 import { sliceCompras } from './compras'
 import { sliceCuentas } from './cuentas'
 import { sliceSalon } from './salon'
+import { sliceReparto } from './reparto'
 import { datosDePrueba } from './seed'
 import { sliceSesion } from './sesion'
 import { sliceSinc } from './sinc'
 
-type Acciones = ReturnType<typeof sliceSesion> & ReturnType<typeof sliceSalon> & ReturnType<typeof sliceCuentas> & ReturnType<typeof sliceAdmin> & ReturnType<typeof sliceCompras> & ReturnType<typeof sliceSinc>
+type Acciones = ReturnType<typeof sliceSesion> & ReturnType<typeof sliceSalon> & ReturnType<typeof sliceCuentas> & ReturnType<typeof sliceAdmin> & ReturnType<typeof sliceCompras> & ReturnType<typeof sliceReparto> & ReturnType<typeof sliceSinc>
 export type Estado = Base & Acciones
 
 const inicial = datosDePrueba()
@@ -45,6 +46,7 @@ export const useStore = create<Estado>()(
         ...sliceCuentas(set, get),
         ...sliceAdmin(set, get),
         ...sliceCompras(set, get),
+        ...sliceReparto(set, get),
         ...sliceSinc((p) => setZ(p), get),
       }
     },

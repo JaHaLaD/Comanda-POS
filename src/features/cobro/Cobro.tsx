@@ -1,7 +1,7 @@
 import { ArrowLeft, BadgePercent, CircleCheck, HeartHandshake, Printer, TicketCheck, UserRoundCheck, Users } from 'lucide-react'
 import { useState } from 'react'
 import {
-  activos, borradores, cobrables, consumoPorComensal, desglose, destinoDe, pagado, parteSiguiente, saldoCuenta, totalCuenta, totalLinea, unidadesDePago, type UnidadPago,
+  activos, borradores, cobrables, consumoPorComensal, desglose, destinoDe, envioDe, pagado, parteSiguiente, saldoCuenta, totalCuenta, totalLinea, unidadesDePago, type UnidadPago,
 } from '../../domain/cuenta'
 import { grupoDe, nombreGrupo } from '../../domain/mesas'
 import { ticketsDe } from '../../domain/ticket'
@@ -49,13 +49,16 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
   // Desde la venta rápida se llega directo al medio de pago.
   const [cargo, setCargo] = useState<Cargo | null>(() => (vista === 'pagar' && !bloqueado && !cerrada && saldo > 0 ? { titulo, monto: saldo } : null))
   const tickets = s.comandas.filter((k) => k.cuentaId === cuenta.id).flatMap((k) => ticketsDe(k, s.estaciones, s.usuarios))
-  const base = { mesa: 'mesas', mostrador: 'venta', delivery: 'pedidos', retiro: 'pedidos', habitacion: 'pedidos' }[cuenta.canal]
+  const base = { mesa: 'mesas', mostrador: 'venta', delivery: 'pedidos', retiro: 'pedidos', habitacion: 'pedidos', app: 'pedidos' }[cuenta.canal]
   const divide = cuenta.canal === 'mesa' && cuenta.comensales.length > 1
   const ahorro = cobrables(cuenta).reduce((a, l) => a + desglose(l).bruto - totalLinea(l), 0)
   const cobrar = (c: Cargo) => setCargo(c)
   const alternar = (id: string) => setMarcados((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]))
 
+  /** Un pedido pagado antes de entregarse sigue en el tablero hasta que se entregue. */
+  const espera = (cuenta.canal === 'delivery' || cuenta.canal === 'retiro') && !cuenta.reparto?.entregadoEn && cuenta.lineas.length > 0
   const finalizar = () => {
+    if (espera) return ir(base)
     if (resultado(s.cerrarCuenta(cuenta.id), cuenta.canal === 'mesa' ? `${titulo} quedó libre` : 'Pedido cerrado')) ir(base)
   }
 
@@ -71,7 +74,8 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
         <aside className="space-y-4 lg:sticky lg:top-20 lg:order-2">
           <Panel>
             <dl className="cifra grid grid-cols-[1fr_auto] gap-y-1">
-              {ahorro > 0 && <><dt className="text-tinta2">Consumo a precio de carta</dt><dd className="text-right">{clp(total + ahorro)}</dd><dt className="text-tinta2">Promociones y descuentos</dt><dd className="text-right">−{clp(ahorro)}</dd></>}
+              {ahorro > 0 && <><dt className="text-tinta2">Consumo a precio de carta</dt><dd className="text-right">{clp(total - envioDe(cuenta) + ahorro)}</dd><dt className="text-tinta2">Promociones y descuentos</dt><dd className="text-right">−{clp(ahorro)}</dd></>}
+              {envioDe(cuenta) > 0 && <><dt className="text-tinta2">Envío, incluido en el total</dt><dd className="text-right">{clp(envioDe(cuenta))}</dd></>}
               <dt>Total</dt><dd className="text-right font-bold">{clp(total)}</dd>
               {yaPagado > 0 && <><dt>Pagado</dt><dd className="text-right font-bold">−{clp(yaPagado)}</dd></>}
               <dt className="mt-2 text-lg font-bold">Por pagar</dt><dd className="mt-1 text-right text-3xl font-extrabold">{clp(saldo)}</dd>
@@ -117,7 +121,7 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
             <Panel className="grid justify-items-center gap-3 py-10 text-center">
               <CircleCheck size={56} className="text-libre-borde" />
               <h2 className="text-2xl">{total > 0 ? 'Todo pagado' : 'Nada por cobrar'}</h2>
-              <Boton tam="lg" onClick={finalizar}>{cuenta.canal === 'mesa' ? 'Cerrar cuenta y liberar mesa' : 'Finalizar pedido'}</Boton>
+              <Boton tam="lg" onClick={finalizar}>{cuenta.canal === 'mesa' ? 'Cerrar cuenta y liberar mesa' : espera ? 'Volver a Pedidos' : 'Finalizar pedido'}</Boton>
               <Boton variante="borde" onClick={() => ir(`cuenta/${cuenta.id}`)}>Seguir atendiendo</Boton>
             </Panel>
           ) : (
@@ -190,7 +194,7 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
       </div>
 
       {cargo && (
-        <Pagar
+        <Pagar sinPropina={cuenta.canal === 'delivery' || cuenta.canal === 'retiro'}
           cargo={cargo} onCerrar={() => setCargo(null)}
           onPagar={(p) => {
             if (!resultado(s.registrarPago(cuenta.id, { ...p, monto: cargo.monto, comensalIds: cargo.comensalIds, partes: cargo.partes, etiqueta: cargo.titulo }), 'Pago registrado')) return

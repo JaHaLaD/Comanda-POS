@@ -10,12 +10,14 @@ import { Boton, Campo, CampoNumero, Chip, Modal } from '../../ui/kit'
 export interface Cargo { titulo: string; monto: number; comensalIds?: string[]; partes?: number }
 const BILLETES = [1000, 2000, 5000, 10000, 20000]
 
-export function Pagar({ cargo, onCerrar, onPagar }: {
+export function Pagar({ cargo, onCerrar, onPagar, sinPropina }: {
+  /** En delivery y retiro la propina se ofrece, pero no viene marcada. */
+  sinPropina?: boolean
   cargo: Cargo; onCerrar: () => void
   onPagar: (p: { metodo: MetodoPago; propina: number; recibido?: number; habitacion?: string }) => void
 }) {
   const config = useStore((s) => s.config)
-  const [pct, setPct] = useState<number | null>(config.propinaPct)
+  const [pct, setPct] = useState<number | null>(sinPropina ? 0 : config.propinaPct)
   const [otra, setOtra] = useState(0)
   const [metodo, setMetodo] = useState<MetodoPago>('debito')
   const [recibido, setRecibido] = useState(0)
@@ -23,7 +25,7 @@ export function Pagar({ cargo, onCerrar, onPagar }: {
   const propina = pct === null ? otra : Math.round((cargo.monto * pct) / 100)
   const bruto = cargo.monto + propina
   const total = bruto + (metodo === 'efectivo' ? redondeoEfectivo(bruto) : 0)
-  const metodos = (Object.keys(NOMBRE_METODO) as MetodoPago[]).filter((m) => m !== 'habitacion' || config.canales.habitacion)
+  const metodos = (Object.keys(NOMBRE_METODO) as MetodoPago[]).filter((m) => m !== 'app' && (m !== 'habitacion' || config.canales.habitacion))
   const falta = metodo === 'efectivo' && recibido > 0 && recibido < total
   const sugeridos = [...new Set([total, ...BILLETES.map((b) => Math.ceil(total / b) * b)])].sort((a, b) => a - b).slice(0, 5)
 

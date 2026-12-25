@@ -92,8 +92,15 @@ export function participantes(c: Cuenta, l: Linea): string[] {
   return (a.length ? a : c.comensales).map((x) => x.id)
 }
 
+/** Lo que paga el cliente por el envío. Si se anuló todo el pedido, nada. */
+export const envioDe = (c: Cuenta) => (c.reparto?.envio && vigentes(c).length ? c.reparto.envio : 0)
+
 export function consumoPorComensal(c: Cuenta): Record<string, number> {
   const out: Record<string, number> = Object.fromEntries(c.comensales.map((x) => [x.id, 0]))
+  const primero = activos(c)[0] ?? c.comensales[0]
+  // En una app el precio lo pone la app: los productos solo dicen qué preparar.
+  if (c.app) return { ...out, [primero.id]: c.app.total }
+  if (envioDe(c)) out[primero.id] += envioDe(c)
   for (const l of cobrables(c)) {
     const ids = participantes(c, l)
     const partes = repartir(totalLinea(l), ids.map(() => 1))
@@ -108,7 +115,7 @@ export function saldos(c: Cuenta): Record<string, number> {
   return out
 }
 
-export const totalCuenta = (c: Cuenta) => sumar(cobrables(c))
+export const totalCuenta = (c: Cuenta) => (c.app ? c.app.total : sumar(cobrables(c)) + envioDe(c))
 export const pagado = (c: Cuenta) => c.pagos.reduce((a, p) => a + p.monto, 0)
 export const saldoCuenta = (c: Cuenta) => totalCuenta(c) - pagado(c)
 
@@ -168,6 +175,8 @@ export function parteSiguiente(c: Cuenta, total: number): number {
 export function destinoDe(c: Cuenta, nombreMesa?: string): string {
   if (c.canal === 'mesa') return nombreMesa ?? 'Mesa'
   if (c.canal === 'mostrador') return c.cliente?.nombre ? `Mostrador · ${c.cliente.nombre}` : `Mostrador #${c.folio}`
+  if (c.app) return `${c.app.nombre} ${c.app.codigo || `#${c.folio}`}`
+  if (c.canal === 'app') return `App #${c.folio}`
   if (c.canal === 'habitacion') return `Hab. ${c.cliente?.habitacion ?? '—'} · ${c.cliente?.nombre ?? ''}`
   return `${c.canal === 'delivery' ? 'Delivery' : 'Retiro'} · ${c.cliente?.nombre ?? ''}`
 }

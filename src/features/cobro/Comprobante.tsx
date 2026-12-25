@@ -1,7 +1,7 @@
 import { Printer } from 'lucide-react'
 import { Fragment } from 'react'
 import { NOMBRE_METODO } from '../../domain/cierre'
-import { cobrables, descuentosDeCuenta, desglose, totalCuenta } from '../../domain/cuenta'
+import { cobrables, descuentosDeCuenta, desglose, envioDe, totalCuenta } from '../../domain/cuenta'
 import type { Cuenta } from '../../domain/types'
 import { clp, fechaHora } from '../../lib/formato'
 import { nombreUsuario, useStore } from '../../store'
@@ -12,8 +12,9 @@ export function Comprobante({ cuenta, titulo, pagoId, onCerrar }: { cuenta: Cuen
   const s = useStore()
   const pago = cuenta.pagos.find((p) => p.id === pagoId)
   const total = totalCuenta(cuenta)
+  const envio = cuenta.app ? 0 : envioDe(cuenta)
   const generales = descuentosDeCuenta(cobrables(cuenta))
-  const propina = Math.round((total * s.config.propinaPct) / 100)
+  const propina = Math.round(((total - envio) * s.config.propinaPct) / 100)
   const cobrado = pago ? pago.monto + pago.propina + pago.redondeo : 0
   const grupos = [{ id: null as string | null, nombre: 'Compartido' }, ...cuenta.comensales].map((c) => ({ ...c, ls: cobrables(cuenta).filter((l) => l.comensalId === c.id) })).filter((g) => g.ls.length)
   return (
@@ -54,11 +55,12 @@ export function Comprobante({ cuenta, titulo, pagoId, onCerrar }: { cuenta: Cuen
             <dl className="grid grid-cols-[1fr_auto] gap-y-1">
               {generales.length > 0 && (
                 <>
-                  <dt>Subtotal</dt><dd className="text-right">{clp(total + generales.reduce((a, d) => a + d.monto, 0))}</dd>
+                  <dt>Subtotal</dt><dd className="text-right">{clp(total - envio + generales.reduce((a, d) => a + d.monto, 0))}</dd>
                   {generales.map((d) => <Fragment key={d.motivo}><dt className="break-words">{d.motivo}<span className="block text-xs">a toda la cuenta</span></dt><dd className="text-right">−{clp(d.monto)}</dd></Fragment>)}
                 </>
               )}
-              <dt>Consumo</dt><dd className="text-right">{clp(total)}</dd>
+              <dt>Consumo</dt><dd className="text-right">{clp(total - envio)}</dd>
+              {envio > 0 && <><dt>Envío</dt><dd className="text-right">{clp(envio)}</dd></>}
               <dt>Propina sugerida {s.config.propinaPct}%</dt><dd className="text-right">{clp(propina)}</dd>
               <dt className="text-base font-extrabold">Total</dt><dd className="text-right text-base font-extrabold">{clp(total + propina)}</dd>
             </dl>

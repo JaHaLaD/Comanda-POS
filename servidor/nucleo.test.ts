@@ -45,7 +45,7 @@ function sinc(t: Tienda, pierde = false): R['rechazos'] {
     if (!r.mas && !s().sinc.cola.length) return rechazos
   }
 }
-const COMPARTIDO: (keyof Datos)[] = ['config', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'cierres']
+const COMPARTIDO: (keyof Datos)[] = ['config', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'cierres', 'salidas']
 const foto = (t: Tienda) => JSON.parse(JSON.stringify(Object.fromEntries(COMPARTIDO.map((k) => {
   const x = t.getState()[k]
   // Se comparan sin orden; las listas, por id.
@@ -338,6 +338,72 @@ describe('sincronizar con el servidor del local', () => {
     expect(mov({ t: 'cierres', id: 'z', op: 'alta', v: { ...c, id: 'z' } })).toMatch(/solo se crea/)
     expect(mov({ t: 'cajas', id: c.arqueos[0].id, op: 'poner', ruta: ['contado'], v: 99 })).toMatch(/ya la habían cerrado/)
     expect(mov({ t: 'cuentas', id, op: 'poner', ruta: ['lineas', { id: cuenta(a, id).lineas[0].id }, 'costoUnit'], v: 1 })).toMatch(/ya había/)
+  })
+
+  it('reparto: el tablero viaja, la rendición calza y nadie se paga de más', () => {
+    const pedido = (t: Tienda) => {
+      const id = t.getState().crearPedido('delivery', { nombre: 'Camila', telefono: '9 1234 5678', direccion: 'Los Aromos 123' }, { reparto: { envio: 1500 } })
+      pedir(t, id, 'Limonada'); t.getState().enviarComanda(id)
+      t.getState().marcarItems(t.getState().comandas.filter((k) => k.cuentaId === id).flatMap((k) => k.items.map((i) => i.id)), 'listo')
+      return id
+    }
+    const [id, otro] = [pedido(a), pedido(a)]
+    expect(sinc(a)).toEqual([]); sinc(b)
+    // Dos cajeros sin conexión despachan el mismo pedido: vale el primero.
+    expect(a.getState().despachar([id, otro], 'r1', 5000, false)).toBeUndefined()
+    expect(b.getState().despachar([id], 'r1', 0, false)).toBeUndefined()
+    expect(sinc(a)).toEqual([])
+    expect(sinc(b)).toMatchObject([{ motivo: expect.stringMatching(/ya había salido/) }])
+    iguales(a, b)
+    const s = b.getState().salidas[0]
+    const mov = (...cambios: object[]) => enviar(EA, [{ id: crypto.randomUUID(), usuarioId: '#01', fecha: new Date().toISOString(), cambios }], 0).rechazos[0]?.motivo
+    expect(mov({ t: 'cuentas', id, op: 'poner', ruta: ['reparto', 'pago'], v: 90_000 })).toMatch(/pago al repartidor/)
+    expect(mov({ t: 'salidas', id: s.id, op: 'poner', ruta: ['cambio'], v: 0 })).toMatch(/no se puede bajar/)
+    expect(mov({ t: 'salidas', id: s.id, op: 'baja' })).toMatch(/no se puede borrar/)
+    b.getState().marcarParada(s.id, id, { resultado: 'entregado', metodo: 'efectivo' })
+    b.getState().marcarParada(s.id, otro, { resultado: 'fallido' })
+    expect(sinc(b)).toEqual([]); sinc(a); iguales(a, b)
+    expect(mov(...['rendidaEn', 'pago', 'debe', 'entregado'].map((k) => ({ t: 'salidas', id: s.id, op: 'poner', ruta: [k], v: k === 'rendidaEn' ? 'x' : 0 })))).toMatch(/no calza/)
+    // Las dos cajas rinden a la vez: se cobra una sola.
+    a.getState().rendir(s.id, 1000); b.getState().rendir(s.id, 1000)
+    expect(sinc(a)).toEqual([])
+    expect(sinc(b)).toMatchObject([{ motivo: expect.stringMatching(/ya se había rendido/) }])
+    iguales(a, b)
+    expect(cuenta(b, id)).toMatchObject({ estado: 'cerrada', pagos: [{ salidaId: s.id }] })
+    expect(cuenta(b, id).pagos).toHaveLength(1)
+    expect(cuenta(b, otro).estado).toBe('abierta')
+  })
+
+  it('apps: nadie cambia el monto ni cobra una venta normal como «app»', () => {
+    const r = a.getState().registrarApp({ id: 'rappi', nombre: 'Rappi', codigo: 'Z', total: 9000, comision: 1000 }, true)
+    if ('error' in r) throw new Error(r.error)
+    pedir(a, r.id, 'Limonada'); a.getState().enviarComanda(r.id)
+    const mesa = abrir(a, 'm-2'); pedir(a, mesa); a.getState().enviarComanda(mesa)
+    expect(sinc(a)).toEqual([]); sinc(b); iguales(a, b)
+    const mov = (...cambios: object[]) => enviar(EA, [{ id: crypto.randomUUID(), usuarioId: '#01', fecha: new Date().toISOString(), cambios }], 0).rechazos[0]?.motivo
+    expect(mov({ t: 'cuentas', id: r.id, op: 'poner', ruta: ['app', 'total'], v: 1 })).toMatch(/no se puede modificar/)
+    const p = { id: 'p', monto: 10, propina: 0, redondeo: 0, metodo: 'app', usuarioId: '#01', cubre: {} }
+    expect(mov({ t: 'cuentas', id: mesa, op: 'alta', ruta: ['pagos', { id: 'p' }], v: p })).toMatch(/no corresponde/)
+    expect(b.getState().anularPedido(r.id, 'x', aut(b, 'aut_anular'))).toBeUndefined()
+    expect(sinc(b)).toEqual([]); sinc(a); iguales(a, b)
+  })
+
+  it('clientes: solo con sesión y permiso, y se borran de verdad', () => {
+    const id = a.getState().crearPedido('retiro', { nombre: 'Camila', telefono: '912345678' })
+    pedir(a, id, 'Limonada'); a.getState().enviarComanda(id); sinc(a)
+    const entrar = (u: string, pin: string) => (local.iniciar_turno(EA, { p_usuario: u, p_pin: pin }) as { token: string }).token
+    const rosa = entrar('#01', '739182')
+    expect(local.guardar_usuario(EA, { p_token: rosa, p_usuario: { id: '#04', nombre: 'Diego', perfilId: 'garzon' }, p_pin: '482915' })).toHaveProperty('id')
+    expect(local.buscar_cliente(EA, { p_clave: '912345678' })).toHaveProperty('error')
+    expect(local.buscar_cliente(EA, { p_token: entrar('#04', '482915'), p_clave: '912345678' })).toHaveProperty('error')
+    expect(local.buscar_cliente(EA, { p_token: rosa, p_clave: '%' })).toEqual({ ficha: undefined })
+    expect(local.buscar_cliente(EA, { p_token: rosa, p_clave: '912345678' })).toMatchObject({ ficha: { nombre: 'Camila', pedidos: 1 } })
+    expect(local.borrar_cliente(EA, { p_token: rosa, p_clave: '912345678' })).toHaveProperty('error')
+    a.getState().anularPedido(id, 'x', aut(a, 'aut_anular')); expect(sinc(a)).toEqual([])
+    expect(local.borrar_cliente(EA, { p_token: rosa, p_clave: '912345678' })).toEqual({ ok: true })
+    expect(local.buscar_cliente(EA, { p_token: rosa, p_clave: '912345678' })).toEqual({ ficha: undefined })
+    sinc(a); sinc(b); iguales(a, b)
+    expect(JSON.stringify([a.getState().cuentas, a.getState().comandas])).not.toContain('Camila')
   })
 
   it('un equipo aprobado pero alterado no puede robar', () => {

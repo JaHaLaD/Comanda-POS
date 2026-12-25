@@ -9,7 +9,7 @@ interface Evento { id: number; fecha: number; tipo: string; equipo: string | nul
 const NOMBRES: Record<string, string> = {
   local_creado: 'Se creó el local', codigo_creado: 'Se creó un código para autorizar', codigo_rechazado: 'Código equivocado o vencido',
   equipo_aprobado: 'Equipo autorizado', equipo_anulado: 'Se quitó el acceso al equipo', equipo_anulado_intento: 'Un equipo sin acceso intentó entrar',
-  ingreso: 'Entró con su PIN', pin_rechazado: 'PIN incorrecto', pin_bloqueado: 'PIN bloqueado por muchos intentos', persona_guardada: 'Cambió los datos de una persona', persona_quitada: 'Quitó a una persona',
+  ingreso: 'Entró con su PIN', pin_rechazado: 'PIN incorrecto', pin_bloqueado: 'PIN bloqueado por muchos intentos', persona_guardada: 'Cambió los datos de una persona', persona_quitada: 'Quitó a una persona', cliente_borrado: 'Borró los datos de un cliente',
   perfil_guardado: 'Cambió un perfil', clave_vista: 'Vio la clave de recuperación', respaldo_descargado: 'Descargó un respaldo', respaldo_restaurado: 'Se recuperó un respaldo', datos_traspasados: 'Trajo datos de la versión anterior', practica_iniciada: 'Encendió el modo práctica', practica_terminada: 'Terminó el modo práctica', empezo_de_cero: 'Borró las ventas para empezar de cero', cambio_rechazado: 'Cambio no permitido',
 }
 

@@ -10,7 +10,7 @@ import { efectivoEsperado } from '../../store/admin'
 import { cajaAbierta } from '../../store/base'
 import { pedirAutorizacion } from '../../ui/autorizacion'
 import { avisar, confirmar, resultado } from '../../ui/avisos'
-import { useAhora } from '../../ui/hooks'
+import { ir, useAhora } from '../../ui/hooks'
 import { Boton, BotonIcono, Campo, CampoNumero, Modal, Pagina, Panel, Vacio } from '../../ui/kit'
 import { Comprobante } from '../cobro/Comprobante'
 import { ReporteCierre } from './Cierre'
@@ -46,6 +46,7 @@ export function CajaVista() {
   // Las cerradas antes de que existiera el reporte, o que esperan a que cierre otra caja.
   const conReporte = new Set(s.cierres.flatMap((c) => c.arqueos.map((a) => a.id)))
   const anteriores = s.cajas.filter((c) => c.cerradaEn && !conReporte.has(c.id)).slice(0, 5)
+  const enCalle = s.salidas.filter((x) => !x.rendidaEn)
   const cierre = s.cierres.find((c) => c.id === reporte)
 
   return (
@@ -59,6 +60,12 @@ export function CajaVista() {
         </div>
       ) : <Boton tam="lg" onClick={() => setDialogo('abrir')}>Abrir caja</Boton>}
     >
+      {enCalle.length > 0 && (
+        <p role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-panel p-4">
+          <span className="min-w-0"><strong>{enCalle.map((x) => x.repartidor).join(', ')}</strong> anda en la calle{enCalle.some((x) => x.cambio) && ` con ${clp(enCalle.reduce((a, x) => a + x.cambio, 0))} para vuelto`}. Debe rendir antes de cerrar la caja.</span>
+          <Boton variante="borde" tam="sm" onClick={() => ir('pedidos')}>Ir a Pedidos</Boton>
+        </p>
+      )}
       {cajasAbiertas > 1 && <p role="status" className="rounded-2xl border-2 border-peligro bg-panel p-4 font-semibold">Hay {cajasAbiertas} cajas abiertas: se abrieron en equipos distintos. Cierra esta y aparecerá la otra.</p>}
       {pagadasDeMas.length > 0 && (
         <Panel titulo="Cobros por revisar" bajada="Se pagó más de lo consumido. Puede ser un cobro repetido desde dos equipos: confirma con el cliente y devuelve la diferencia.">

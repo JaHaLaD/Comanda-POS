@@ -109,6 +109,9 @@ npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender
 - **Choques.** Se conservan ambos pagos y Caja avisa; dos cuentas en una mesa se muestran y se pueden juntar; un pedido tardío reabre la cuenta; enviar o anular dos veces lo mismo vale una. Lo rechazado queda a la vista en Configuración → Servidor y equipos.
 - **Operación 100% Local.** Es de cada equipo: anota todo sin enviar ni recibir, y al apagarla lo envía. El PIN se sigue validando en el servidor si responde.
 - **Cierre.** Al cerrar la caja se guarda un reporte que ya no cambia: arqueo, medios de pago, propinas, productos vendidos e inventario por reponer. Sale uno por jornada o por caja, según Configuración. El servidor rechaza modificarlo o cerrar dos veces la misma caja.
+- **Reparto.** La columna de cada pedido sale de lo que marca cocina. Al despachar se crea una salida con el vuelto que lleva el repartidor; al rendir se cobran los pedidos entregados y el servidor comprueba que lo pagado calce. El envío va aparte del consumo.
+- **Apps externas.** Se anotan a mano. Suman a la venta con el medio «App externa» y nunca al efectivo.
+- **Clientes.** No hay agenda: la ficha sale de sus pedidos, se pide al servidor de a un teléfono y exige permiso. Se puede borrar en Configuración → Delivery, retiro y apps; los respaldos anteriores la conservan hasta reemplazarse.
 - **Historial.** Los equipos guardan 8 días de cuentas cerradas y 31 de cajas, reportes de cierre y autorizaciones; el resto queda en el servidor.
 
 ## Límites de esta fase

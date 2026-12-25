@@ -241,6 +241,7 @@ export function datosDePrueba(ahora = new Date()): Datos {
     perfiles: [
       { id: 'garzon', nombre: 'Garzón', vistaSimple: true, permisos: ['mesas', 'reservas'] },
       { id: 'produccion', nombre: 'Barra/Cocina', vistaSimple: false, permisos: ['produccion'] },
+      { id: 'repartidor', nombre: 'Repartidor', vistaSimple: false, permisos: ['reparto'] },
       { id: 'cajero', nombre: 'Cajero', vistaSimple: false, permisos: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'caja', 'reservas'] },
       { id: 'encargado', nombre: 'Encargado/Supervisor', vistaSimple: false, permisos: TODOS.filter((p) => p !== 'configurar' && p !== 'equipo') },
       { id: 'admin', nombre: 'Administrador/Dueño', vistaSimple: false, permisos: [...TODOS] },
@@ -254,7 +255,7 @@ export function datosDePrueba(ahora = new Date()): Datos {
       { id: 'alcohol', nombre: 'Barra Alcohol' }, { id: 'sin_alcohol', nombre: 'Barra Sin Alcohol' },
       { id: 'caliente', nombre: 'Cocina Caliente' }, { id: 'fria', nombre: 'Cocina Fría' }, { id: 'pasteleria', nombre: 'Pastelería' },
     ],
-    insumos, movimientosStock: [], compras: [], cierres: [],
+    insumos, movimientosStock: [], compras: [], cierres: [], salidas: [],
     categorias: [
       ['cervezas', 'Cervezas'], ['cocteles', 'Cócteles'], ['combos', 'Combos'], ['bebidas', 'Bebidas'], ['cafeteria', 'Cafetería'],
       ['picar', 'Para picar'], ['sandwich', 'Sándwiches'], ['fondos', 'Fondos'], ['ensaladas', 'Ensaladas'], ['postres', 'Postres'],

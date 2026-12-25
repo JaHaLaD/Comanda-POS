@@ -8,13 +8,14 @@ const COL_COMENSAL = 29
 const COL_MITAD = 22
 
 const SECTOR: Record<Canal, string> = {
-  mesa: 'Salón', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación',
+  mesa: 'Salón', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación', app: 'App',
 }
 const sinMesa = (nombre: string) => nombre.replace(/^Mesa\s+/i, '')
 
 export function cabeceraDe(c: Cuenta, sector?: string, nombreMesa?: string): Cabecera {
   if (c.canal === 'mesa') return { sector: sector ?? SECTOR.mesa, clave: 'MESA', valor: sinMesa(nombreMesa ?? '—') }
   if (c.canal === 'habitacion') return { sector: SECTOR.habitacion, clave: 'HAB.', valor: c.cliente?.habitacion ?? '—' }
+  if (c.app) return { sector: c.app.nombre, clave: 'PEDIDO', valor: c.app.codigo || `#${c.folio}` }
   if (c.cliente?.nombre) return { sector: SECTOR[c.canal], clave: 'CLIENTE', valor: c.cliente.nombre }
   return { sector: SECTOR[c.canal], clave: c.canal === 'mostrador' ? 'VENTA' : 'PEDIDO', valor: `#${c.folio}` }
 }

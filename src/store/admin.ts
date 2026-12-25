@@ -16,7 +16,7 @@ import { datosDePrueba } from './seed'
 /** Efectivo que debería haber en el cajón. */
 export function efectivoEsperado(s: Datos, cajaId: string): number {
   const caja = s.cajas.find((c) => c.id === cajaId)
-  return caja ? arqueoDe(caja, s.cuentas.flatMap((c) => c.pagos)).esperado : 0
+  return caja ? arqueoDe(caja, s.cuentas.flatMap((c) => c.pagos), s.salidas).esperado : 0
 }
 
 const guardarEn = <T extends { id: string }>(lista: T[], x: T) => {
@@ -217,6 +217,8 @@ export const sliceAdmin = (set: Set, get: Get) => ({
     const caja = cajaAbierta(s)
     if (!caja) return 'La caja ya está cerrada.'
     if (!(contado >= 0)) return 'Indica cuánto efectivo contaste.'
+    const calle = s.salidas.filter((x) => !x.rendidaEn)
+    if (calle.length) return `Falta que rinda ${[...new Set(calle.map((x) => x.repartidor))].join(', ')}. Hazlo en Pedidos, en la columna En camino.`
     const parciales = s.cuentas.filter((c) => abierta(c) && pagado(c) > 0)
     if (parciales.length) return `Hay ${parciales.length} cuenta(s) con pagos parciales sin cerrar.`
     const esperado = efectivoEsperado(s, caja.id)

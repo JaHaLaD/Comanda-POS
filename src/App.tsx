@@ -46,7 +46,7 @@ function Contenido() {
   if ((ruta === 'cuenta' || ruta === 'cobro') && cuenta) {
     const permitido = cuenta.canal === 'mesa' ? 'mesas' : cuenta.canal === 'mostrador' ? 'venta_rapida' : 'pedidos'
     if (puede(permitido) || puede('cobrar'))
-      return ruta === 'cuenta' ? <Pedido cuenta={cuenta} /> : <Cobro cuenta={cuenta} />
+      return ruta === 'cuenta' || cuenta.app ? <Pedido cuenta={cuenta} /> : <Cobro cuenta={cuenta} />
   }
 
   const visibles = MODULOS.filter((m) => moduloVisible(m, puede, config))

@@ -1,5 +1,5 @@
 import {
-  BadgePercent, CalendarClock, ChefHat, ClipboardList, LayoutGrid, Package, ReceiptText, Settings, ShieldCheck, Truck, Users, Wallet, Zap, type LucideIcon,
+  BadgePercent, Bike, CalendarClock, ChefHat, ClipboardList, LayoutGrid, Package, ReceiptText, Settings, ShieldCheck, Truck, Users, Wallet, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { ComponentType } from 'react'
 import type { Config, Permiso } from '../domain/types'
@@ -12,7 +12,9 @@ import { Inventario } from '../features/admin/Inventario'
 import { Promociones } from '../features/admin/Promociones'
 import { CajaVista } from '../features/caja/CajaVista'
 import { Mesas } from '../features/mesas/Mesas'
-import { Pedidos } from '../features/pedido/Pedidos'
+import { Entregas } from '../features/reparto/Entregas'
+import { Pedidos } from '../features/reparto/Pedidos'
+import { conApps, repartoDe } from '../domain/reparto'
 import { VentaRapida } from '../features/pedido/VentaRapida'
 import { Produccion } from '../features/produccion/Produccion'
 import { Reservas } from '../features/reservas/Reservas'
@@ -23,13 +25,14 @@ export interface Modulo {
   Icono: LucideIcon
   permiso: Permiso
   Vista: ComponentType
-  canal?: (c: Config['canales']) => boolean
+  canal?: (c: Config['canales'], todo: Config) => boolean
 }
 
 export const MODULOS: Modulo[] = [
   { id: 'mesas', nombre: 'Mesas', Icono: LayoutGrid, permiso: 'mesas', Vista: Mesas, canal: (c) => c.mesa },
   { id: 'venta', nombre: 'Venta rápida', Icono: Zap, permiso: 'venta_rapida', Vista: VentaRapida, canal: (c) => c.mostrador },
-  { id: 'pedidos', nombre: 'Pedidos', Icono: Truck, permiso: 'pedidos', Vista: Pedidos, canal: (c) => c.delivery || c.retiro || c.habitacion },
+  { id: 'pedidos', nombre: 'Pedidos', Icono: Truck, permiso: 'pedidos', Vista: Pedidos, canal: (c, t) => c.delivery || c.retiro || c.habitacion || conApps(t) },
+  { id: 'entregas', nombre: 'Mis entregas', Icono: Bike, permiso: 'reparto', Vista: Entregas, canal: (c, t) => c.delivery && repartoDe(t).celular },
   { id: 'produccion', nombre: 'Producción', Icono: ChefHat, permiso: 'produccion', Vista: Produccion },
   { id: 'reservas', nombre: 'Reservas', Icono: CalendarClock, permiso: 'reservas', Vista: Reservas, canal: (c) => c.mesa },
   { id: 'caja', nombre: 'Caja', Icono: Wallet, permiso: 'caja', Vista: CajaVista },
@@ -42,4 +45,4 @@ export const MODULOS: Modulo[] = [
   { id: 'configuracion', nombre: 'Configuración', Icono: Settings, permiso: 'configurar', Vista: Configuracion },
 ]
 
-export const moduloVisible = (m: Modulo, puede: (p: Permiso) => boolean, c: Config) => puede(m.permiso) && (m.canal?.(c.canales) ?? true)
+export const moduloVisible = (m: Modulo, puede: (p: Permiso) => boolean, c: Config) => puede(m.permiso) && (m.canal?.(c.canales, c) ?? true)

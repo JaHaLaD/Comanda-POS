@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ChefHat, ClipboardCheck, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon, FileSpreadsheet } from 'lucide-react'
+  ArrowLeft, ChefHat, ClipboardCheck, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Truck, Upload, Waypoints, type LucideIcon, FileSpreadsheet } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
 import { frasesDe } from '../../domain/notas'
@@ -12,6 +12,8 @@ import { confirmar, resultado } from '../../ui/avisos'
 import { LOCAL } from '../../nube/modo'
 import { usePuerta } from '../../nube/local'
 import { plural } from '../../lib/formato'
+import { conApps, repartoDe } from '../../domain/reparto'
+import { ConfigurarReparto } from '../reparto/ConfigurarReparto'
 import { Accesos } from './Accesos'
 import { Nube } from './Nube'
 import { CargarDatos } from './Planilla'
@@ -34,12 +36,13 @@ const CANALES: { id: Canal; nombre: string; detalle: string }[] = [
   { id: 'mostrador', nombre: 'Venta rápida en barra o mostrador', detalle: 'Cobro directo sin abrir mesa. La comanda sale al pagar.' },
   { id: 'delivery', nombre: 'Delivery', detalle: 'Pedidos con dirección y teléfono.' },
   { id: 'retiro', nombre: 'Retiro en local', detalle: 'Pedidos que el cliente pasa a buscar.' },
+  { id: 'app', nombre: 'Apps externas', detalle: 'Buzón para anotar lo vendido por PedidosYa, Uber Eats o Rappi, con su comisión.' },
   { id: 'habitacion', nombre: 'Cargo a habitación', detalle: 'Pedidos de huéspedes y «A la habitación» como medio de pago.' },
 ]
 
-const CORTO: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación' }
+const CORTO: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación', app: 'Apps' }
 
-type Seccion = 'datos' | 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'cierre' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
+type Seccion = 'datos' | 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'cierre' | 'reparto' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
 const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono: LucideIcon }[] }[] = [
   { nombre: 'Mi local', secciones: [
     { id: 'establecimiento', nombre: 'Establecimiento', Icono: Store },
@@ -53,6 +56,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
     { id: 'stock', nombre: 'Bodega y stock', Icono: Package },
     { id: 'cobro', nombre: 'Propinas, comprobantes y jornada', Icono: Receipt },
     { id: 'cierre', nombre: 'Cierre de caja', Icono: ClipboardCheck },
+    { id: 'reparto', nombre: 'Delivery, retiro y apps', Icono: Truck },
   ] },
   { nombre: 'Este equipo', secciones: [
     ...(LOCAL ? [{ id: 'nube' as const, nombre: 'Servidor y equipos', Icono: Server }, { id: 'accesos' as const, nombre: 'Registro de accesos', Icono: ShieldAlert }] : []),
@@ -78,6 +82,7 @@ export function Configuracion() {
   const recibe = usePreferencias()
   const archivo = useRef<HTMLInputElement>(null)
   const tipo = TIPOS.find((t) => t.id === c.tipo)!
+  const activo = (k: Canal) => (k === 'app' ? conApps(c) : c.canales[k])
 
   const descargar = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(soloDatos(s))], { type: 'application/json' }))
@@ -99,7 +104,7 @@ export function Configuracion() {
     ),
     canales: (
       <Panel titulo="Canales activos" bajada="Lo que apagues desaparece del menú de todo el equipo.">
-        {CANALES.map((k) => <Interruptor key={k.id} titulo={k.nombre} detalle={k.detalle} activo={c.canales[k.id]} onCambio={(v) => s.configurar({ canales: { ...c.canales, [k.id]: v } })} />)}
+        {CANALES.map((k) => <Interruptor key={k.id} titulo={k.nombre} detalle={k.detalle} activo={activo(k.id)} onCambio={(v) => s.configurar({ canales: { ...c.canales, [k.id]: v } })} />)}
       </Panel>
     ),
     estaciones: (
@@ -183,6 +188,7 @@ export function Configuracion() {
         </div>
       </Panel>
     ),
+    reparto: <ConfigurarReparto />,
     nube: <Nube />,
     accesos: <Accesos />,
     impresion: (
@@ -225,13 +231,14 @@ export function Configuracion() {
   }
   const resumen: Record<Seccion, string> = {
     establecimiento: `${c.nombreLocal} · ${tipo.nombre}`,
-    canales: CANALES.filter((k) => c.canales[k.id]).map((k) => CORTO[k.id]).join(', ') || 'Ninguno activo',
+    canales: CANALES.filter((k) => activo(k.id)).map((k) => CORTO[k.id]).join(', ') || 'Ninguno activo',
     estaciones: s.estaciones.map((e) => e.nombre).join(', '),
     notas: frasesDe(c).join(', ') || 'Solo texto libre',
     mesas: `${c.apertura === 'directa' ? 'Apertura directa' : 'Con comensales'} · alerta ${c.minutosAlerta} min`,
     stock: `${c.bodega === 'unica' ? 'Bodega única' : 'Bodega por estación'} · ${c.stockCero === 'bloquear' ? 'bloquea sin stock' : 'solo advierte'}`,
     cobro: `Propina ${c.propinaPct}% · corte ${c.horaCorte}`,
     cierre: `Un reporte por ${c.cierre ?? 'jornada'}${c.arqueoCiego === false ? '' : ' · arqueo ciego'}`,
+    reparto: `Envío ${{ fijo: 'a precio fijo', sector: 'por sector', mano: 'a mano' }[repartoDe(c).cobro]} · ${plural(repartoDe(c).repartidores.length, 'repartidor', 'repartidores')}`,
     nube: s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
     accesos: alertas ? `${plural(alertas, 'aviso', 'avisos')} por revisar` : 'Ingresos, equipos e intentos rechazados',
     impresion: recibe.recibir ? 'Imprime lo de todos los equipos' : imprime ? 'Imprime al enviar' : 'Impresión manual',
@@ -317,7 +324,7 @@ function Frases() {
   )
 }
 
-function Opcion<T extends string>({ titulo, valor, opciones, onCambio }: { titulo: string; valor: T; opciones: [T, string, string][]; onCambio: (v: T) => void }) {
+export function Opcion<T extends string>({ titulo, valor, opciones, onCambio }: { titulo: string; valor: T; opciones: [T, string, string][]; onCambio: (v: T) => void }) {
   return (
     <fieldset>
       <legend className="mb-2 font-bold">{titulo}</legend>

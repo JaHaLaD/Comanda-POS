@@ -27,7 +27,7 @@ export function ReporteCierre({ cierre: c, onCerrar }: { cierre: Cierre; onCerra
                 <p className={`cifra mb-3 rounded-xl p-4 text-center text-2xl font-extrabold ${dif ? 'border-2 border-peligro text-peligro' : 'bg-libre text-libre-tx'}`}>{verDiferencia(dif)}</p>
                 <Tabla filas={[
                   ['Inicial', a.inicial], ['Ventas en efectivo', a.ventas], ...(a.propinas ? [['Propinas en efectivo', a.propinas] as Fila] : []), ...(a.redondeo ? [['Redondeo', a.redondeo] as Fila] : []),
-                  ...(a.ingresos ? [['Ingresos', a.ingresos] as Fila] : []), ...(a.retiros ? [['Retiros', -a.retiros] as Fila] : []), ['Debía haber', a.esperado, true], ['Se contó', a.contado, true],
+                  ...(a.ingresos ? [['Ingresos', a.ingresos] as Fila] : []), ...(a.retiros ? [['Retiros', -a.retiros] as Fila] : []), ...(a.repartidores ? [['Pagado a repartidores', -a.repartidores] as Fila] : []), ...(a.difReparto ? [[a.difReparto > 0 ? 'Sobró al rendir reparto' : 'Faltó al rendir reparto', a.difReparto] as Fila] : []), ['Debía haber', a.esperado, true], ['Se contó', a.contado, true],
                 ]} />
               </Bloque>
             )
@@ -42,6 +42,26 @@ export function ReporteCierre({ cierre: c, onCerrar }: { cierre: Cierre; onCerra
           <Bloque titulo="Propinas" detalle={c.propinas.modo === 'comun' ? 'Fondo común, en partes iguales' : 'Individual por garzón'}>
             <Tabla filas={[...c.propinas.personas.map((x): Fila => [x.nombre, x.monto]), ['Total propinas', c.propina, true]]} />
           </Bloque>
+          {(!!c.repartidores?.length || !!c.envios) && (
+            <Bloque titulo="Reparto" detalle={c.envios ? `Envíos cobrados: ${clp(c.envios)}, incluidos en las ventas` : undefined}>
+              {(c.repartidores ?? []).map((x) => (
+                <div key={x.nombre} className="mb-3 last:mb-0">
+                  <p className="font-bold">{x.nombre} · {plural(x.entregas, 'entrega', 'entregas')}</p>
+                  <Tabla filas={[['Cobró en efectivo', x.efectivo], ['Se le pagó', x.pago], ...(x.diferencia ? [[x.diferencia > 0 ? 'Sobró' : 'Faltó', x.diferencia] as Fila] : [])]} />
+                </div>
+              ))}
+            </Bloque>
+          )}
+          {!!c.apps?.length && (
+            <Bloque titulo="Apps externas" detalle="La app lo deposita después: no está en el cajón.">
+              {c.apps.map((x) => (
+                <div key={x.nombre} className="mb-3 last:mb-0">
+                  <p className="font-bold">{x.nombre} · {plural(x.pedidos, 'pedido', 'pedidos')}</p>
+                  <Tabla filas={[['Venta', x.bruto], ['Comisión', -x.comision], ['Por recibir', x.bruto - x.comision, true]]} />
+                </div>
+              ))}
+            </Bloque>
+          )}
           <Bloque titulo="Productos vendidos">
             {c.productos.length ? c.productos.map((k) => (
               <div key={k.categoria} className="mb-4 last:mb-0">

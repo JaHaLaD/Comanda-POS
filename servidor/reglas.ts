@@ -1,5 +1,6 @@
 import { raizDe, saldoCuenta } from '../src/domain/cuenta'
-import type { Autorizacion, Compra, Cuenta, Linea, Pago, Permiso, PermisoAutorizacion } from '../src/domain/types'
+import { pagoDe, repartoDe } from '../src/domain/reparto'
+import type { Autorizacion, Compra, Config, Cuenta, Linea, Pago, Permiso, PermisoAutorizacion, Reparto, Salida } from '../src/domain/types'
 import type { Cambio, Movimiento } from '../src/domain/movimientos'
 
 /**
@@ -23,7 +24,7 @@ const YA_ENVIADO = 'Otra persona ya había enviado, anulado o quitado ese produc
 const FIJOS = ['precioLista', 'precioUnit', 'nombre', 'productoId', 'mods', 'promo']
 const POR_TABLA: Partial<Record<string, Permiso[]>> = {
   config: ['configurar'], estaciones: ['configurar'], categorias: ['carta', 'configurar'], productos: ['carta', 'configurar'], promociones: ['promos', 'carta', 'configurar'],
-  reservas: ['reservas', 'mesas'], compras: ['inventario', 'configurar'], cajas: ['caja'], cierres: ['caja'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
+  reservas: ['reservas', 'mesas'], compras: ['inventario', 'configurar'], cajas: ['caja'], cierres: ['caja'], salidas: ['cobrar', 'reparto'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
   comandas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'produccion', 'configurar'],
 }
 
@@ -69,6 +70,7 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
   }
   const surte = m.cambios.some((c) => c.t === 'comandas' && c.op === 'alta' && !c.ruta?.length) || usa.has('aut_anular')
   const cierran = new Set<string>()
+  const rinden = new Set<string>()
   // Mover parte de lo ya enviado a otra persona: se permite si al terminar hay exactamente lo mismo que antes.
   const repartos = new Map<string, { cuenta: string; raiz: string; antes: string }>()
   if (!usa.has('aut_anular'))
@@ -104,6 +106,25 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
       exigir(entera && c.op === 'alta' && !x.leer(c.t, c.id), 'Un reporte de cierre no se puede modificar.')
       exigir(v.usuarioId === x.yo && Array.isArray(v.arqueos) && m.cambios.some((o) => o.t === 'cajas' && o.op === 'poner' && campo(o) === 'cerradaEn'), 'El reporte solo se crea al cerrar una caja.')
     }
+    if (c.t === 'salidas') {
+      const s = x.leer(c.t, c.id)?.datos as Salida | undefined
+      const nuevas = entera ? ((c.v as Salida)?.paradas ?? []) : k === 'paradas' && c.op === 'alta' ? [c.v as { id: string }] : []
+      for (const p of nuevas) { const otra = (x.leer('cuentas', p.id)?.datos.reparto as Reparto | undefined)?.salidaId; exigir(!otra || otra === c.id, 'Ese pedido ya había salido con otro repartidor.') }
+      const esSuya = x.puede('reparto') && s?.conductorId === x.yo
+      if (entera) {
+        const v = c.v as Salida
+        exigir(c.op === 'alta', 'Una salida no se puede borrar.')
+        exigir(x.puede('cobrar') && v.usuarioId === x.yo && v.cambio >= 0 && Number.isFinite(v.cambio) && !v.rendidaEn && Array.isArray(v.paradas) && v.paradas.every((p) => !p.resultado), 'La salida no es válida.')
+      } else if (s) {
+        exigir(!s.rendidaEn, 'Esa salida ya se había rendido.')
+        if (k === 'paradas') exigir(c.op === 'alta' ? x.puede('cobrar') : c.op !== 'baja' && c.ruta!.length === 3 && (x.puede('cobrar') || esSuya))
+        else {
+          exigir(x.puede('cobrar') && ['cambio', 'cajaId', 'rendidaEn', 'rendidaPor', 'pago', 'debe', 'entregado'].includes(k!))
+          if (k === 'cambio') exigir(c.op === 'poner' && (c.v as number) >= s.cambio, 'El vuelto que lleva un repartidor no se puede bajar.')
+          if (k === 'rendidaEn') rinden.add(c.id)
+        }
+      }
+    }
     if (c.t === 'cajas') {
       if (['cerradaEn', 'cerradaPor', 'contado', 'esperado'].includes(k!)) exigir(!x.leer(c.t, c.id)?.datos.cerradaEn, 'Esa caja ya la habían cerrado.')
       exigir(c.op !== 'baja' && (entera || ['movimientos', 'cerradaEn', 'cerradaPor', 'contado', 'esperado'].includes(k!)), 'Una caja no se puede modificar así.')
@@ -126,6 +147,9 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
       if (c.op !== 'alta') continue
       const v = c.v as Cuenta
       exigir(v.estado === 'abierta' && Array.isArray(v.lineas) && !v.lineas.length && Array.isArray(v.pagos) && !v.pagos.length && Array.isArray(v.comensales), 'Una cuenta nueva parte vacía.')
+      exigir((v.canal === 'app') === !!v.app, 'La cuenta no es válida.')
+      if (v.app) exigir(x.puede('cobrar') && v.app.total > 0 && v.app.comision >= 0 && v.app.comision <= v.app.total, 'La venta de la app no es válida.')
+      if (v.reparto) exigir(v.reparto.envio >= 0 && Number.isFinite(v.reparto.envio) && !v.reparto.pago, 'El envío no es válido.')
       continue
     }
     const previa = x.leer('cuentas', c.id)
@@ -135,7 +159,20 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
       exigir(c.op === 'alta' && c.ruta!.length === 2, 'Un pago no se puede modificar.')
       if (movida('pagos', p, ['monto', 'metodo', 'usuarioId', 'cajaId'])) continue
       exigir(x.puede('cobrar'))
+      exigir((p.metodo === 'app') === !!previa.datos.app, 'Ese medio de pago no corresponde a este pedido.')
       exigir(p.monto > 0 && p.propina >= 0 && Number.isFinite(p.monto + p.propina) && Math.abs(p.redondeo ?? 0) <= 10 && p.usuarioId === x.yo, 'El pago no es válido.')
+    }
+    if (k === 'app') { exigir(c.op === 'quitar', 'La venta de la app no se puede modificar.'); aprobado('Anular necesita una aprobación.', 'aut_anular') }
+    if (k === 'reparto') {
+      const antes = previa.datos.reparto as Reparto | undefined
+      const v = c.ruta!.length === 1 ? { ...(c.v as Reparto) } : { ...antes, [c.ruta![1] as string]: c.op === 'quitar' ? undefined : c.v } as Reparto
+      const envio = v.envio ?? 0
+      exigir(envio >= 0 && Number.isFinite(envio), 'El envío no es válido.')
+      if (envio !== (antes?.envio ?? 0)) exigir(!previa.datos.pagos.length, 'El pedido ya tiene pagos: el envío no se puede cambiar.')
+      if (v.pago !== undefined && v.pago !== antes?.pago) {
+        const r = repartoDe((x.leer('config', 'config')?.datos ?? {}) as Config)
+        exigir(x.puede('cobrar') && v.pago >= 0 && v.pago <= Math.max(envio, r.pagoEntrega, pagoDe(r, envio)), 'El pago al repartidor no es válido.')
+      }
     }
     if (k === 'consumoPersonalDe') aprobado('El consumo de personal necesita una aprobación.', 'aut_consumo_personal')
     if (k === 'estado' && (c.v === 'cerrada' || c.v === 'anulada')) cierran.add(c.id)
@@ -170,6 +207,14 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
   return () => {
     for (const r of repartos.values())
       exigir(huella((x.leer('cuentas', r.cuenta)?.datos.lineas ?? []) as Linea[], r.raiz) === r.antes, 'Otra persona ya había movido o anulado parte de ese producto.')
+    for (const id of rinden) {
+      // Lo que se le paga al repartidor sale del cajón sin aprobación: tiene que calzar con lo que entregó.
+      const s = x.leer('salidas', id)?.datos as Salida
+      const cuentas = s.paradas.filter((p) => p.resultado === 'entregado').map((p) => x.leer('cuentas', p.id)?.datos as Cuenta | undefined)
+      const pago = cuentas.reduce((a, c) => a + (c?.reparto?.pago ?? 0), 0)
+      const efectivo = cuentas.flatMap((c) => c?.pagos ?? []).filter((p) => p.salidaId === id && p.metodo === 'efectivo').reduce((a, p) => a + p.monto + p.propina + p.redondeo, 0)
+      exigir(s.paradas.every((p) => p.resultado) && s.pago === pago && s.debe === s.cambio + efectivo - pago && Number.isFinite(s.entregado) && (s.entregado! >= 0 || s.entregado === s.debe), 'La rendición no calza con los pedidos entregados. Vuelve a intentarlo.')
+    }
     for (const id of cierran) {
       const f = x.leer('cuentas', id)
       if (!f || f.borrado) continue

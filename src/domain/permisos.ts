@@ -4,6 +4,7 @@ export const PERMISOS: { id: Permiso; nombre: string; grupo: string }[] = [
   { id: 'mesas', nombre: 'Atender mesas y tomar pedidos', grupo: 'Servicio' },
   { id: 'venta_rapida', nombre: 'Venta rápida en barra o mostrador', grupo: 'Servicio' },
   { id: 'pedidos', nombre: 'Delivery, retiro y habitaciones', grupo: 'Servicio' },
+  { id: 'reparto', nombre: 'Marcar sus propias entregas (repartidor)', grupo: 'Servicio' },
   { id: 'reservas', nombre: 'Gestionar reservas', grupo: 'Servicio' },
   { id: 'produccion', nombre: 'Ver pantalla de producción', grupo: 'Servicio' },
   { id: 'cobrar', nombre: 'Cobrar cuentas', grupo: 'Dinero' },

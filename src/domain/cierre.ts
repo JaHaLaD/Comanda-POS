@@ -1,15 +1,15 @@
-import { desglose, totalLinea } from './cuenta'
+import { desglose, envioDe, totalLinea } from './cuenta'
 import { repartir } from './dinero'
 import { alertasDe, fechaLocal, lotes, verCantidad } from './insumos'
 import { ANCHO, centrar, conSangria, cortar } from './ticket'
 import { jornadaDe } from './tiempo'
-import type { Arqueo, Caja, Canal, Cierre, Cuenta, Datos, MetodoPago, Pago } from './types'
+import type { Arqueo, Caja, Canal, Cierre, Cuenta, Datos, MetodoPago, Pago, Salida } from './types'
 import { clp, fechaHora } from '../lib/formato'
 
 /** Reporte de cierre: se calcula una vez, al cerrar, y queda guardado tal cual. */
 
-export const NOMBRE_CANAL: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitaciones' }
-export const NOMBRE_METODO: Record<MetodoPago, string> = { efectivo: 'Efectivo', debito: 'Débito', credito: 'Crédito', transferencia: 'Transferencia', habitacion: 'A la habitación' }
+export const NOMBRE_CANAL: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitaciones', app: 'Apps externas' }
+export const NOMBRE_METODO: Record<MetodoPago, string> = { efectivo: 'Efectivo', debito: 'Débito', credito: 'Crédito', transferencia: 'Transferencia', habitacion: 'A la habitación', app: 'App externa' }
 /** Lo que vence dentro de este plazo es urgente en el reporte. */
 const DIAS_URGENTE = 2
 
@@ -17,11 +17,15 @@ const total = <T>(xs: T[], f: (x: T) => number) => xs.reduce((a, x) => a + f(x),
 export const alcanceDe = (d: Pick<Datos, 'config'>) => d.config.cierre ?? 'jornada'
 export const esCiego = (d: Pick<Datos, 'config'>) => d.config.arqueoCiego !== false
 
-export function arqueoDe(caja: Caja, pagos: Pago[]): Arqueo {
+export function arqueoDe(caja: Caja, pagos: Pago[], salidas: Salida[] = []): Arqueo {
   const ef = pagos.filter((p) => p.cajaId === caja.id && p.metodo === 'efectivo')
   const mov = (t: 'ingreso' | 'retiro') => total(caja.movimientos.filter((m) => m.tipo === t), (m) => m.monto)
   const a = { inicial: caja.inicial, ventas: total(ef, (p) => p.monto), propinas: total(ef, (p) => p.propina), redondeo: total(ef, (p) => p.redondeo), ingresos: mov('ingreso'), retiros: mov('retiro') }
-  return { id: caja.id, abiertaEn: caja.abiertaEn, cerradaEn: caja.cerradaEn!, cerradaPor: caja.cerradaPor!, ...a, esperado: a.inicial + a.ventas + a.propinas + a.redondeo + a.ingresos - a.retiros, contado: caja.contado ?? 0 }
+  const suyas = salidas.filter((s) => s.cajaId === caja.id)
+  const rendidas = suyas.filter((s) => s.rendidaEn)
+  const [repartidores, difReparto, enCalle] = [total(rendidas, (s) => s.pago ?? 0), total(rendidas, (s) => (s.entregado ?? 0) - (s.debe ?? 0)), total(suyas.filter((s) => !s.rendidaEn), (s) => s.cambio)]
+  return { id: caja.id, abiertaEn: caja.abiertaEn, cerradaEn: caja.cerradaEn!, cerradaPor: caja.cerradaPor!, ...a, ...(repartidores && { repartidores }), ...(difReparto && { difReparto }), ...(enCalle && { enCalle }),
+    esperado: a.inicial + a.ventas + a.propinas + a.redondeo + a.ingresos - a.retiros - repartidores + difReparto - enCalle, contado: caja.contado ?? 0 }
 }
 
 /** A quién le toca cada peso de propina, según el modo del local. */
@@ -42,12 +46,18 @@ function cajaDe(c: Cuenta, cajas: Caja[]): string | undefined {
 
 function productosDe(cuentas: Cuenta[], d: Datos): Cierre['productos'] {
   const por = new Map<string, Map<string, { nombre: string; cantidad: number; monto: number }>>()
-  for (const l of cuentas.flatMap((c) => c.lineas).filter((x) => x.estado === 'comandada')) {
+  const vendidas = cuentas.flatMap((c) => {
+    const ls = c.lineas.filter((x) => x.estado === 'comandada')
+    // En una app, lo que pagó el cliente se reparte entre sus productos: la carta puede tener otro precio.
+    const montos = c.app ? repartir(c.app.total, ls.map(totalLinea)) : ls.map(totalLinea)
+    return ls.map((l, i) => ({ l, monto: montos[i] }))
+  })
+  for (const { l, monto } of vendidas) {
     const cat = d.categorias.find((k) => k.id === d.productos.find((p) => p.id === l.productoId)?.categoriaId)?.nombre ?? 'Otros'
     if (!por.has(cat)) por.set(cat, new Map())
     const items = por.get(cat)!
     const x = items.get(l.nombre) ?? { nombre: l.nombre, cantidad: 0, monto: 0 }
-    items.set(l.nombre, { ...x, cantidad: x.cantidad + l.cantidad, monto: x.monto + totalLinea(l) })
+    items.set(l.nombre, { ...x, cantidad: x.cantidad + l.cantidad, monto: x.monto + monto })
   }
   return [...por].map(([categoria, m]) => {
     const items = [...m.values()].sort((a, b) => b.cantidad - a.cantidad || b.monto - a.monto)
@@ -86,17 +96,26 @@ export function armarCierre(d: Datos, o: { id: string; cajaId: string; usuarioId
     }
     return [...m].sort((a, b) => b[1].ventas - a[1].ventas)
   }
+  const salidas = d.salidas.filter((x) => x.rendidaEn && ids.includes(x.cajaId))
+  const porRepartidor = [...new Set(salidas.map((x) => x.repartidor))].map((n) => {
+    const xs = salidas.filter((x) => x.repartidor === n)
+    return { nombre: n, entregas: total(xs, (x) => x.paradas.filter((p) => p.resultado === 'entregado').length), efectivo: total(xs, (x) => (x.debe ?? 0) - x.cambio + (x.pago ?? 0)), pago: total(xs, (x) => x.pago ?? 0), diferencia: total(xs, (x) => (x.entregado ?? 0) - (x.debe ?? 0)) }
+  })
+  const deApps = cuentas.flatMap((c) => (c.app ? [c.app] : []))
+  const apps = [...new Set(deApps.map((a) => a.nombre))].map((n) => { const xs = deApps.filter((a) => a.nombre === n); return { nombre: n, pedidos: xs.length, bruto: total(xs, (a) => a.total), comision: total(xs, (a) => a.comision) } })
+  const envios = total(cuentas, envioDe)
   const anuladas = lineas.filter((l) => l.estado === 'anulada')
   const vendidas = lineas.filter((l) => l.estado === 'comandada')
   return {
     id: o.id, fecha: o.ahora.toISOString(), jornada, alcance, usuarioId: o.usuarioId, responsable: nombre(o.usuarioId), local: d.config.nombreLocal,
-    arqueos: cajas.map((c) => { const a = arqueoDe(c, pagos.map((x) => x.p)); return { ...a, cerradaPor: nombre(a.cerradaPor), esperado: c.esperado ?? a.esperado } }),
+    arqueos: cajas.map((c) => { const a = arqueoDe(c, pagos.map((x) => x.p), d.salidas); return { ...a, cerradaPor: nombre(a.cerradaPor), esperado: c.esperado ?? a.esperado } }),
     ventas: total(pagos, (x) => x.p.monto), propina: total(pagos, (x) => x.p.propina), cuentas: cuentas.length,
     medios: suma((x) => x.p.metodo).map(([metodo, v]) => ({ metodo, ...v })),
     canales: suma((x) => x.c.canal).map(([canal, v]) => ({ canal, monto: v.ventas })),
     propinas: { modo: d.config.propinas, personas: propinasDe(pagos.filter((x) => x.p.propina > 0), d.config.propinas).map((x) => ({ nombre: nombre(x.usuarioId), monto: x.monto })) },
     descuentos: total(vendidas, (l) => { const x = desglose(l); return x.item + x.cuenta + x.personal }),
     anulados: { cantidad: total(anuladas, (l) => l.cantidad), monto: total(anuladas, (l) => l.cantidad * l.precioUnit) },
+    ...(envios && { envios }), ...(porRepartidor.length && { repartidores: porRepartidor }), ...(apps.length && { apps }),
     productos: productosDe(cuentas, d), inventario: inventarioDe(d, fechaLocal(o.ahora)),
   }
 }
@@ -137,11 +156,16 @@ export function textoCierre(c: Cierre): string {
       ...cortar(`Cerró ${a.cerradaPor}`, ANCHO),
       ...fila('Inicial', a.inicial), ...fila('+ Ventas en efectivo', a.ventas), ...(a.propinas ? fila('+ Propinas en efectivo', a.propinas) : []), ...(a.redondeo ? fila('+/- Redondeo', a.redondeo) : []),
       ...(a.ingresos ? fila('+ Ingresos', a.ingresos) : []), ...(a.retiros ? fila('- Retiros', a.retiros) : []),
+      ...(a.repartidores ? fila('- Pagado a repartidores', a.repartidores) : []), ...(a.difReparto ? fila(`${a.difReparto > 0 ? '+ Sobró' : '- Faltó'} al rendir reparto`, Math.abs(a.difReparto)) : []),
       fina, ...fila('Debía haber', a.esperado), ...fila('Se contó', a.contado), `>>> ${verDiferencia(a.contado - a.esperado).toLocaleUpperCase('es')} <<<`,
     ]),
     ...titulo('MEDIOS DE PAGO'), ...c.medios.flatMap((m) => [...fila(NOMBRE_METODO[m.metodo], m.ventas), ...(m.propinas ? fila('propina', m.propinas, '  ') : [])]), ...(c.medios.length ? [] : ['Sin pagos.']),
     ...(c.canales.length > 1 ? [...titulo('CANALES'), ...c.canales.flatMap((x) => fila(NOMBRE_CANAL[x.canal], x.monto))] : []),
     ...(c.propinas.personas.length ? [...titulo(c.propinas.modo === 'comun' ? 'PROPINAS - FONDO COMÚN' : 'PROPINAS POR GARZÓN'), ...c.propinas.personas.flatMap((x) => fila(x.nombre, x.monto))] : []),
+    ...(c.repartidores?.length || c.envios ? [...titulo('REPARTO'), ...(c.envios ? fila('Envíos cobrados', c.envios) : []), ...(c.repartidores ?? []).flatMap((x) => [
+      ...cortar(`${x.nombre}: ${x.entregas} entrega${x.entregas === 1 ? '' : 's'}`, ANCHO), ...fila('Cobró en efectivo', x.efectivo, '  '), ...fila('Se le pagó', x.pago, '  '), ...(x.diferencia ? fila(x.diferencia > 0 ? 'Sobró' : 'Faltó', Math.abs(x.diferencia), '  ') : []),
+    ])] : []),
+    ...(c.apps?.length ? [...titulo('APPS EXTERNAS'), ...c.apps.flatMap((x) => [...cortar(`${x.nombre}: ${x.pedidos} pedido${x.pedidos === 1 ? '' : 's'}`, ANCHO), ...fila('Venta', x.bruto, '  '), ...fila('- Comisión', x.comision, '  '), ...fila('Por recibir', x.bruto - x.comision, '  ')])] : []),
     ...titulo('PRODUCTOS VENDIDOS'),
     ...c.productos.flatMap((k, n) => [...(n ? [fina] : []), ...fila(k.categoria.toLocaleUpperCase('es'), k.monto), ...k.items.flatMap((x) => fila(x.nombre, x.monto, `${x.cantidad}x `))]), ...(c.productos.length ? [] : ['Sin ventas.']),
     ...titulo('INVENTARIO Y REPOSICIÓN'),

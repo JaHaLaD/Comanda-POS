@@ -7,6 +7,7 @@ import { redondeoEfectivo, repartir } from '../domain/dinero'
 import { grupoDe, nombreGrupo } from '../domain/mesas'
 import { aplicar2x1 } from '../domain/promos'
 import { CENTRAL, consumoDe, faltantes, porciones } from '../domain/stock'
+import { conClave } from '../domain/reparto'
 import { cabeceraDe, nombresDe } from '../domain/ticket'
 import { jornadaDe } from '../domain/tiempo'
 import type { Canal, Cliente, Cuenta, EstadoItem, MetodoPago, ModSeleccionado, Producto } from '../domain/types'
@@ -57,6 +58,35 @@ function enviarBorradores(s: Base, c: Cuenta): void {
   c.estado = 'abierta'
 }
 
+type CobroEn = { monto: number; propina: number; metodo: MetodoPago; recibido?: number; habitacion?: string; etiqueta: string; salidaId?: string; cajaId: string; ids: string[]; debe: Record<string, number> }
+/** Anota un pago ya revisado. */
+export function cobrarEn(e: Base, d: Cuenta, { ids, debe, recibido, habitacion, salidaId, ...p }: CobroEn): void {
+  const partes = repartir(p.monto, ids.map((x) => debe[x]))
+  enviarBorradores(e, d)
+  congelarCompartidos(d)
+  const ahora = new Date()
+  d.pagos.push({
+    id: uid(), fecha: ahora.toISOString(), jornada: jornadaDe(ahora, e.config.horaCorte), cajaId: p.cajaId, usuarioId: e.usuarioId!,
+    metodo: p.metodo, monto: p.monto, propina: p.propina, redondeo: p.metodo === 'efectivo' ? redondeoEfectivo(p.monto + p.propina) : 0, recibido, habitacion, etiqueta: p.etiqueta,
+    ...(salidaId && { salidaId }), cubre: Object.fromEntries(ids.map((x, i) => [x, partes[i]])),
+  })
+}
+/** Lo que queda por pagar, de una vez. */
+export function cobrarTodo(e: Base, d: Cuenta, metodo: MetodoPago, cajaId: string, etiqueta: string, salidaId?: string): void {
+  const debe = saldos(d)
+  const ids = Object.keys(debe).filter((x) => debe[x] > 0)
+  const monto = ids.reduce((a, x) => a + debe[x], 0)
+  if (monto > 0) cobrarEn(e, d, { monto, propina: 0, metodo, etiqueta, salidaId, cajaId, ids, debe })
+}
+/** Cierra y libera la mesa. Sin consumo queda anulada en vez de cerrada. */
+export function cerrarEn(s: Base, d: Cuenta): void {
+  d.estado = d.lineas.length || d.app ? 'cerrada' : 'anulada'
+  d.cerradaEn = ahoraIso()
+  for (const m of s.mesas) if (m.unionTemporal && m.unidaA === d.mesaId) { delete m.unidaA; delete m.unionTemporal }
+  // La boleta de lo vendido en una app la emite el local por su cuenta, según lo que acordó con ella.
+  if (s.config.comprobantes === 'sii' && d.pagos.length && !d.app) d.boleta = 'pendiente_envio'
+}
+
 /** Revisa de una vez todo lo que está por enviarse. */
 function revisarEnvio(s: Base, c: Cuenta): Fallo {
   const ls = borradores(c)
@@ -80,10 +110,10 @@ export const sliceCuentas = (set: Set, get: Get) => {
     })
 
   return {
-    crearPedido(canal: Exclude<Canal, 'mesa'>, cliente?: Cliente): string {
+    crearPedido(canal: Exclude<Canal, 'mesa'>, cliente?: Cliente, extra: Pick<Cuenta, 'reparto' | 'app'> = {}): string {
       let id = ''
       set((s) => {
-        id = nuevaCuenta(s, { canal, cliente, comensales: conColores([{ id: uid(), nombre: cliente?.nombre || 'Cliente' }]) }).id
+        id = nuevaCuenta(s, { canal, cliente: cliente && conClave(cliente), ...extra, comensales: conColores([{ id: uid(), nombre: cliente?.nombre || 'Cliente' }]) }).id
       })
       return id
     },
@@ -333,34 +363,21 @@ export const sliceCuentas = (set: Set, get: Get) => {
       const redondeo = p.metodo === 'efectivo' ? redondeoEfectivo(p.monto + p.propina) : 0
       if (p.metodo === 'efectivo' && p.recibido !== undefined && p.recibido < p.monto + p.propina + redondeo)
         return 'El efectivo recibido no alcanza.'
-      const partes = repartir(p.monto, ids.map((x) => debe[x]))
+      if ((p.metodo === 'app') !== !!c.app) return 'Ese medio de pago no corresponde a este pedido.'
       editar(id, (d, e) => {
-        enviarBorradores(e, d)
-        congelarCompartidos(d)
-        const ahora = new Date()
-        d.pagos.push({
-          id: uid(), fecha: ahora.toISOString(), jornada: jornadaDe(ahora, e.config.horaCorte), cajaId: caja.id, usuarioId: e.usuarioId!,
-          metodo: p.metodo, monto: p.monto, propina: p.propina, redondeo, recibido: p.recibido, habitacion: p.habitacion, etiqueta: p.etiqueta,
-          cubre: Object.fromEntries(ids.map((x, i) => [x, partes[i]])),
-        })
+        cobrarEn(e, d, { ...p, cajaId: caja.id, ids, debe })
         d.partes = p.partes
           ? { total: p.partes, pagadas: (d.partes?.total === p.partes ? d.partes.pagadas : 0) + 1 }
           : undefined
       })
     },
 
-    /** Cierra y libera la mesa. Sin consumo queda anulada en vez de cerrada. */
     cerrarCuenta(id: string): Fallo {
       const c = cuentaDe(get(), id)
       if (!c) return
       if (borradores(c).length) return 'Hay productos sin enviar a cocina.'
       if (saldoCuenta(c) > 0) return 'Todavía queda saldo por pagar.'
-      editar(id, (d, s) => {
-        d.estado = d.lineas.length ? 'cerrada' : 'anulada'
-        d.cerradaEn = ahoraIso()
-        for (const m of s.mesas) if (m.unionTemporal && m.unidaA === d.mesaId) { delete m.unidaA; delete m.unionTemporal }
-        if (s.config.comprobantes === 'sii' && d.pagos.length) d.boleta = 'pendiente_envio'
-      })
+      editar(id, (d, s) => cerrarEn(s, d))
     },
 
     marcarItems: (itemIds: string[], estado: EstadoItem) =>
