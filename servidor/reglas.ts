@@ -117,7 +117,7 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
     }
     const que = c.ruta![2] as string
     exigir(!FIJOS.includes(que), 'El precio de un pedido no se puede cambiar.')
-    if (que === 'descuento' || que === 'motivoDescuento') aprobado('El descuento necesita una aprobación.', 'aut_descuento', 'aut_anular')
+    if (['descuento', 'motivoDescuento', 'descuentoCuenta', 'motivoCuenta'].includes(que)) aprobado('El descuento necesita una aprobación.', 'aut_descuento', 'aut_anular')
     if (que === 'consumoPersonal') aprobado('El consumo de personal necesita una aprobación.', 'aut_consumo_personal')
     if (que === 'estado' && c.v === 'anulada') aprobado('Anular necesita una aprobación.', 'aut_anular')
     if (que === 'estado') exigir(c.v === 'anulada' || c.v === 'comandada', 'El cambio no es válido.')

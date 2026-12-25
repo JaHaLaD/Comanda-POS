@@ -33,6 +33,23 @@ export const brutoLinea = (l: Linea) => l.cantidad * l.precioUnit - l.descuentoP
 export const totalLinea = (l: Linea) =>
   l.estado === 'anulada' || l.consumoPersonal ? 0 : Math.max(0, brutoLinea(l) - l.descuento)
 
+/** Cómo se llega del precio de carta a lo que se cobra por una línea. */
+export function desglose(l: Linea): { bruto: number; promo: number; item: number; cuenta: number; personal: number } {
+  const bruto = l.cantidad * (l.precioLista + l.mods.reduce((a, m) => a + m.precio, 0))
+  const cuenta = Math.min(l.descuento, l.descuentoCuenta ?? 0)
+  const personal = l.consumoPersonal ? brutoLinea(l) - l.descuento : 0
+  return { bruto, promo: bruto - brutoLinea(l), item: l.descuento - cuenta, cuenta, personal }
+}
+/** Descuentos a toda la cuenta, uno por motivo. */
+export function descuentosDeCuenta(ls: Linea[]): { motivo: string; monto: number }[] {
+  const m = new Map<string, number>()
+  for (const l of ls) {
+    const { cuenta } = desglose(l)
+    if (cuenta) m.set(l.motivoCuenta ?? 'Descuento', (m.get(l.motivoCuenta ?? 'Descuento') ?? 0) + cuenta)
+  }
+  return [...m].map(([motivo, monto]) => ({ motivo, monto }))
+}
+
 export const borradores = (c: Cuenta) => c.lineas.filter((l) => l.estado === 'borrador')
 export const vigentes = (c: Cuenta) => c.lineas.filter((l) => l.estado !== 'anulada')
 

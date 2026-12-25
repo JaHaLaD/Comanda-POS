@@ -10,6 +10,7 @@ import { clp, normalizar, plural } from '../../lib/formato'
 import { usePuede, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
 import { ir, useAhora } from '../../ui/hooks'
+import { estiloTono, Marcas, Puntos } from '../../ui/Tonos'
 import { Boton, BotonIcono, Chip, Modal, Vacio } from '../../ui/kit'
 import { Comandas } from '../produccion/Comandas'
 import { imprimeAlEnviar } from '../produccion/impresion'
@@ -90,8 +91,8 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
         </div>
         {esMesa && (
           <div className="sin-barra flex gap-2 overflow-x-auto px-3 pb-2 sm:px-4" role="group" aria-label="¿Para quién es?">
-            <Chip activo={!elegido} onClick={() => setComensal(null)}>Todos / Compartido</Chip>
-            {gente.map((c) => <Chip key={c.id} activo={elegido === c.id} onClick={() => setComensal(c.id)}>{c.nombre}</Chip>)}
+            <Chip activo={!elegido} onClick={() => setComensal(null)}>Todos / Compartido {gente.length > 1 && <Puntos cuenta={cuenta} ids={gente.map((c) => c.id)} />}</Chip>
+            {gente.map((c) => <Chip key={c.id} className="tono" style={estiloTono(cuenta, c.id)} activo={elegido === c.id} onClick={() => setComensal(c.id)}>{c.nombre}</Chip>)}
             <Chip onClick={() => setGestionar(true)} aria-label="Sumar o retirar comensales"><UserPlus size={19} /></Chip>
           </div>
         )}
@@ -116,26 +117,28 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
         {grupos.map(({ c, ps }) => (
           <section key={c.id} className="mb-5">
             <h2 className="mb-2">{c.nombre}</h2>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            <div className="grid grid-cols-2 gap-x-2.5 gap-y-4 pt-1 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {ps.map((p) => {
                 const { precio, promo } = precioVigente(p, s.promociones, ahora)
                 const quedan = porciones(p, s.insumos, s.config.bodega)
                 const agotado = quedan <= 0
                 const bloqueado = agotado && s.config.stockCero === 'bloquear'
-                const enPedido = unidades(nuevos.filter((l) => l.productoId === p.id))
+                const suyas = nuevos.filter((l) => l.productoId === p.id)
+                const enPedido = unidades(suyas)
                 return (
                   <button
                     key={p.id} type="button" disabled={bloqueado} onClick={() => tocar(p)}
                     className={`relative flex min-h-28 flex-col rounded-2xl border-2 bg-panel p-3 text-left transition active:scale-[.97] disabled:bg-transparent disabled:text-tinta2 ${enPedido ? 'border-tinta' : 'border-transparent disabled:border-linea'}`}
                   >
-                    <span className={`leading-snug font-bold ${enPedido ? 'pr-8' : ''}`}>{p.nombre}</span>
+                    <span className={`leading-snug font-bold ${enPedido && !esMesa ? 'pr-8' : ''}`}>{p.nombre}</span>
                     {p.descripcion && <span className="mt-0.5 line-clamp-2 text-xs text-tinta2">{p.descripcion}</span>}
                     {promo && <span className="mt-1 self-start rounded-md bg-ocupada px-1.5 py-0.5 text-xs font-bold text-ocupada-tx">{promo.tipo === '2x1' ? '2x1 ahora' : promo.nombre}</span>}
                     <span className="mt-auto flex w-full items-end justify-between gap-1 pt-2">
                       <span className="cifra text-lg font-extrabold">{promo && precio !== p.precio && <s className="mr-1.5 text-sm font-medium text-tinta2">{clp(p.precio)}</s>}{clp(precio)}</span>
                       {(agotado || quedan <= 5) && <span className={`text-xs font-bold ${agotado ? 'text-peligro' : 'text-tinta2'}`}>{bloqueado ? 'Agotado' : agotado ? 'Sin stock' : `Quedan ${quedan}`}</span>}
                     </span>
-                    {enPedido > 0 && <span className="cifra absolute top-2 right-2 grid min-w-8 place-items-center rounded-full bg-accion px-2 py-1 text-sm font-bold text-accion-tx">{enPedido}</span>}
+                    {enPedido > 0 && esMesa && <Marcas cuenta={cuenta} lineas={suyas} />}
+                    {enPedido > 0 && !esMesa && <span className="cifra absolute top-2 right-2 grid min-w-8 place-items-center rounded-full bg-accion px-2 py-1 text-sm font-bold text-accion-tx">{enPedido}</span>}
                   </button>
                 )
               })}

@@ -1,10 +1,13 @@
+import { colorNuevo, conColores } from '../domain/colores'
 import { congelarCompartidos } from '../domain/cuenta'
 import { abierta, choqueReserva, cuentaDeMesa, grupoDe } from '../domain/mesas'
 import type { Cuenta, Mesa, Reserva } from '../domain/types'
+import { disponible, prestamosDe, prestar, vecinas, type Union } from '../domain/union'
 import { uid } from '../lib/id'
 import { ahoraIso, autorizacionValida, usarAutorizacion, type Base, type Fallo, type Get, type Set } from './base'
 
 const SIN_PERMISO = 'Primero autoriza la edición del plano.'
+const PRESTADA = 'Está prestada a otra mesa. Espera a que se devuelva.'
 
 export function nuevaCuenta(s: Base, datos: Pick<Cuenta, 'canal'> & Partial<Cuenta>): Cuenta {
   s.contadores.cuenta++
@@ -22,7 +25,11 @@ function juntar(d: Base, cuentas: Cuenta[]): void {
   if (!otras.length) return
   cuentas.forEach(congelarCompartidos)
   for (const c of otras) {
-    destino.comensales.push(...c.comensales)
+    for (const x of c.comensales) {
+      const repetido = destino.comensales.some((y) => y.color === x.color)
+      destino.comensales.push(repetido ? { ...x, color: colorNuevo(destino.comensales) } : x)
+    }
+    if (c.prestamos?.length) destino.prestamos = [...(destino.prestamos ?? []), ...c.prestamos]
     destino.lineas.push(...c.lineas)
     destino.pagos.push(...c.pagos)
     Object.assign(destino.padrinos, c.padrinos)
@@ -53,6 +60,7 @@ export const sliceSalon = (set: Set, get: Get) => ({
     if (get().mesas.some((x) => x.id !== m.id && x.nombre.toLowerCase() === m.nombre.trim().toLowerCase()))
       return 'Ya existe una mesa con ese nombre.'
     const actual = get().mesas.find((x) => x.id === m.id)
+    if (actual && prestamosDe(actual.id, get().cuentas).length) return PRESTADA
     if (actual && actual.zonaId !== m.zonaId && grupoDe(actual, get().mesas).length > 1) return 'Divide la mesa antes de cambiarla de zona.'
     set((s) => {
       const previa = s.mesas.find((x) => x.id === m.id)
@@ -74,6 +82,7 @@ export const sliceSalon = (set: Set, get: Get) => ({
     if (!mesa) return
     if (mesa.unidaA || s.mesas.some((m) => m.unidaA === id)) return 'Divide la mesa antes de quitarla.'
     if (cuentaDeMesa(id, s.cuentas)) return 'La mesa tiene una cuenta abierta.'
+    if (prestamosDe(id, s.cuentas).length) return PRESTADA
     if (s.reservas.some((r) => r.estado === 'pendiente' && r.mesaIds.includes(id))) return 'La mesa tiene reservas pendientes.'
     set((d) => void (d.mesas = d.mesas.filter((m) => m.id !== id)))
   },
@@ -99,6 +108,7 @@ export const sliceSalon = (set: Set, get: Get) => ({
     if (!s.edicionPlano) return SIN_PERMISO
     const todas = [...new Set(ids.flatMap((id) => grupoDe(s.mesas.find((m) => m.id === id)!, s.mesas).map((m) => m.id)))]
     if (todas.length < 2) return 'Elige al menos dos mesas.'
+    if (todas.some((id) => prestamosDe(id, s.cuentas).length)) return PRESTADA
     if (new Set(todas.map((id) => s.mesas.find((m) => m.id === id)!.zonaId)).size > 1) return 'Las mesas deben estar en la misma zona.'
     set((d) => {
       const cuentas = todas.map((id) => cuentaDeMesa(id, d.cuentas)).filter((c) => !!c)
@@ -119,21 +129,25 @@ export const sliceSalon = (set: Set, get: Get) => ({
     set((d) => { for (const m of d.mesas) if (m.unidaA === g[0].id) { delete m.unidaA; delete m.unionTemporal } })
   },
 
-  abrirMesa(mesaId: string, nombres: string[], reservaId?: string): { id: string } | { error: string } {
+  abrirMesa(mesaId: string, nombres: string[], reservaId?: string, union: Union = {}): { id: string } | { error: string } {
     const s = get()
     if (cuentaDeMesa(mesaId, s.cuentas)) return { error: 'La mesa ya está abierta.' }
+    if (!disponible(s.mesas.find((m) => m.id === mesaId)!, s.cuentas).mesas) return { error: 'Está unida a otra mesa.' }
     if (!nombres.length) return { error: 'Indica cuántas personas son.' }
+    const prestamos = prestar(union, vecinas(s.mesas.find((m) => m.id === mesaId)!, s, new Date()), s.cuentas, uid)
+    if ('error' in prestamos) return prestamos
     let id = ''
     set((d) => {
       id = nuevaCuenta(d, {
-        canal: 'mesa', mesaId, comensales: nombres.map((n, i) => ({ id: uid(), nombre: n.trim() || `Comensal ${i + 1}` })),
+        canal: 'mesa', mesaId, comensales: conColores(nombres.map((n, i) => ({ id: uid(), nombre: n.trim() || `Comensal ${i + 1}` }))),
+        ...(prestamos.length && { prestamos }),
       }).id
       const r = d.reservas.find((x) => x.id === reservaId)
       if (!r) return
       r.estado = 'sentada'
       const base = d.mesas.find((m) => m.id === mesaId)!
       for (const m of d.mesas) {
-        const suelta = !m.unidaA && !d.mesas.some((x) => x.unidaA === m.id) && !cuentaDeMesa(m.id, d.cuentas)
+        const suelta = !m.unidaA && !d.mesas.some((x) => x.unidaA === m.id) && !cuentaDeMesa(m.id, d.cuentas) && !prestamosDe(m.id, d.cuentas).length
         if (r.mesaIds.includes(m.id) && m.id !== mesaId && m.zonaId === base.zonaId && suelta) {
           m.unidaA = mesaId
           m.unionTemporal = true
@@ -142,6 +156,19 @@ export const sliceSalon = (set: Set, get: Get) => ({
     })
     return { id }
   },
+
+  /** Suma mesas vecinas a una que ya está atendiendo. */
+  sumarMesas(cuentaId: string, union: Union): Fallo {
+    const s = get()
+    const c = s.cuentas.find((x) => x.id === cuentaId)
+    const mesa = s.mesas.find((m) => m.id === c?.mesaId)
+    if (!c || !mesa || !abierta(c)) return
+    const p = prestar(union, vecinas(mesa, s, new Date()), s.cuentas, uid)
+    if ('error' in p) return p.error
+    set((d) => { const x = d.cuentas.find((k) => k.id === cuentaId)!; x.prestamos = [...(x.prestamos ?? []), ...p] })
+  },
+  devolverMesa: (cuentaId: string, mesaId: string) =>
+    set((d) => { const c = d.cuentas.find((x) => x.id === cuentaId); if (c?.prestamos) c.prestamos = c.prestamos.filter((p) => p.mesaId !== mesaId) }),
 
   guardarReserva(r: Omit<Reserva, 'id' | 'estado'> & { id?: string }): Fallo {
     if (!r.nombre.trim()) return 'Escribe el nombre de la reserva.'

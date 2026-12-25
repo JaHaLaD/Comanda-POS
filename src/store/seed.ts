@@ -1,3 +1,4 @@
+import { conColores } from '../domain/colores'
 import { crearLinea } from '../domain/cuenta'
 import { consumoDe } from '../domain/stock'
 import { cabeceraDe, nombresDe } from '../domain/ticket'
@@ -141,7 +142,7 @@ const insumosBase = (): Insumo[] =>
 
 function mesasBase(): Mesa[] {
   const m = (n: string, zonaId: string, capacidad: number, x: number, y: number, forma: Mesa['forma'] = 'cuadrada'): Mesa => ({
-    id: `m-${n}`, nombre: /^\d/.test(n) ? `Mesa ${n}` : n, zonaId, capacidad, x, y, forma,
+    id: `m-${n}`, nombre: /^\d/.test(n) ? `Mesa ${n}` : n, zonaId, capacidad, x, y, forma, mesas: forma === 'cuadrada' ? capacidad / 2 : 1,
   })
   return [
     m('1', 'salon', 2, 6, 10, 'redonda'), m('2', 'salon', 4, 28, 10), m('3', 'salon', 4, 50, 10), m('4', 'salon', 4, 72, 10),
@@ -171,7 +172,7 @@ export function datosDePrueba(ahora = new Date()): Datos {
     mesaId: string, garzonId: string, nombres: string[], abierta: number, pedidos: [string, number | null, number, string[]?][],
     pedidoHace: number, estado: Cuenta['estado'] = 'abierta', itemsListos = true,
   ) => {
-    const comensales = nombres.map((nombre) => ({ id: uid(), nombre }))
+    const comensales = conColores(nombres.map((nombre) => ({ id: uid(), nombre })))
     const lineas: Linea[] = pedidos.map(([prodId, quien, cantidad, opciones = []]) => {
       const prod = productos.find((x) => x.id === prodId)!
       const mods: ModSeleccionado[] = prod.pasos.flatMap((paso) =>

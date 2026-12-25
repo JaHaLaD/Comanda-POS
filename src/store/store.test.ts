@@ -13,6 +13,8 @@ import { ticketsDe } from '../domain/ticket'
 import type { PermisoAutorizacion } from '../domain/types'
 import { efectivoEsperado } from './admin'
 import { useStore } from './index'
+import { descuentosDeCuenta, desglose } from '../domain/cuenta'
+import { disponible } from '../domain/union'
 
 const S = () => useStore.getState()
 const PIN = '123456'
@@ -212,4 +214,46 @@ describe('plano', () => {
     expect(S().dividirMesas('m-5')).toBeUndefined()
     expect(S().unirMesas(['m-1', 'm-11'])).toMatch(/misma zona/)
   })
+})
+
+describe('unir mesas al superar la capacidad', () => {
+  const m = (id: string) => S().mesas.find((x) => x.id === id)!
+  it('presta, no deja abrir la prestada completa y devuelve al cerrar', () => {
+    const r = S().abrirMesa('m-8', ['a', 'b', 'c'], undefined, { 'm-4': 1 }) as { id: string }
+    expect(cuenta(r.id).prestamos).toMatchObject([{ mesaId: 'm-4', mesas: 1, sillas: 2 }])
+    expect(S().sumarMesas(r.id, { 'm-4': 1 })).toBeUndefined()
+    expect(disponible(m('m-4'), S().cuentas).mesas).toBe(0)
+    expect(S().abrirMesa('m-4', ['x'])).toHaveProperty('error')
+    expect(S().sumarMesas(r.id, { 'm-4': 1 })).toMatch(/disponible/)
+    expect(S().cerrarCuenta(r.id)).toBeUndefined()
+    expect(disponible(m('m-4'), S().cuentas)).toEqual({ mesas: 2, sillas: 4 })
+  })
+  it('se puede devolver antes, y no se presta una ocupada', () => {
+    const r = S().abrirMesa('m-8', ['a', 'b', 'c'], undefined, { 'm-4': 2 }) as { id: string }
+    S().devolverMesa(r.id, 'm-4')
+    expect(disponible(m('m-4'), S().cuentas).mesas).toBe(2)
+    expect(S().sumarMesas(r.id, { 'm-2': 1 })).toMatch(/disponible/)
+  })
+})
+
+it('separa el descuento de un producto del de toda la cuenta, también al anular una parte', () => {
+  const id = abrir('m-1', 'a', 'b')
+  S().agregarProducto(id, prod('corona'), { comensalId: null, cantidad: 2 })
+  S().agregarProducto(id, prod('limonada'), { comensalId: null })
+  S().enviarComanda(id)
+  const [l] = cuenta(id).lineas
+  const bruto = totalCuenta(cuenta(id))
+  const deLinea = l.cantidad * l.precioUnit
+  S().aplicarDescuento(id, { tipo: 'porcentaje', valor: 50, motivo: 'demora', lineaId: l.id }, aut('aut_descuento'))
+  S().aplicarDescuento(id, { tipo: 'porcentaje', valor: 10, motivo: 'cumpleaños' }, aut('aut_descuento'))
+  const c = cuenta(id)
+  expect(c.lineas[0].motivoDescuento).toBe('Descuento 50%: demora')
+  expect(desglose(c.lineas[0]).item).toBe(deLinea / 2)
+  const [general, ...mas] = descuentosDeCuenta(c.lineas)
+  expect(mas).toEqual([])
+  expect(general).toEqual({ motivo: 'Descuento 10%: cumpleaños', monto: Math.round((bruto - deLinea / 2) * 0.1) })
+  expect(totalCuenta(c)).toBe(bruto - deLinea / 2 - general.monto)
+  expect(S().anularLinea(id, l.id, 1, 'x', aut('aut_anular'))).toBeUndefined()
+  const vivas = cuenta(id).lineas.filter((x) => x.estado !== 'anulada').map(desglose)
+  expect(vivas.reduce((a, d) => a + d.bruto - d.promo - d.item - d.cuenta, 0)).toBe(totalCuenta(cuenta(id)))
 })

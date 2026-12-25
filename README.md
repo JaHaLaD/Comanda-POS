@@ -54,7 +54,9 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 - **Compartidos.** Se dividen entre quienes están en la mesa. Con el primer pago ese reparto queda fijo, para que nadie que ya pagó vuelva a deber.
 - **Anulaciones.** Si la estación no ha empezado el plato, los insumos vuelven a bodega. Si ya lo empezó, quedan como merma.
 - **2x1.** Se cuenta por comanda enviada y sumando comensales. Los extras no se regalan.
-- **Descuentos.** Se aplican a lo pedido hasta ese momento, no a lo que se agregue después.
+- **Descuentos.** Se aplican a lo pedido hasta ese momento, no a lo que se agregue después. La pre-cuenta muestra cada rebaja bajo su producto; las de toda la cuenta van al final (`descuentoCuenta` en la línea).
+- **Unir mesas por capacidad.** Cada mesa del plano define sus sillas y cuántas mesas la forman. Al superar la capacidad se ofrecen vecinas libres de la misma zona (`domain/union.ts`). El préstamo se guarda en la cuenta y termina al cerrarla. Caben las sillas propias, las prestadas y los puestos extra de las cabeceras (2, configurable).
+- **Colores de comensales.** Se asignan al azar, sin repetir mientras alcancen los 12, y viajan con la cuenta (`domain/colores.ts`).
 - **Efectivo.** Aplica la ley de redondeo a la decena.
 - **Jornada.** Lo cobrado antes de la hora de corte suma al día anterior.
 

@@ -1,5 +1,6 @@
 import { totalCuenta } from '../../domain/cuenta'
 import { abierta, estadoMesa, grupoDe, nombreGrupo, reservaActiva, type EstadoMesa } from '../../domain/mesas'
+import { disponible, prestamosDe, puestos } from '../../domain/union'
 import { minutosDesde } from '../../domain/tiempo'
 import type { Cuenta, Mesa, Reserva } from '../../domain/types'
 import { useStore } from '../../store'
@@ -18,6 +19,10 @@ export interface MesaViva {
   sinPedir: number
   alerta: boolean
   listos: number
+  /** Se prestó completa: tocarla lleva a la cuenta de la otra mesa. */
+  prestadaA?: { nombre: string; cuenta: Cuenta }
+  /** «Mesa 2» o «1 mesa de Mesa 2», y lo mismo del lado de quien presta. */
+  uniones: string[]
   /** Más de una si dos equipos la abrieron sin internet. */
   abiertas: Cuenta[]
 }
@@ -35,9 +40,18 @@ export function useSalon(): MesaViva[] {
     const cuenta: Cuenta | undefined = abiertas[0]
     const reserva = reservaActiva(grupo.map((m) => m.id), reservas, config, ahora)
     const estado = estadoMesa(cuenta, reserva)
+    const nombreDe = (id?: string) => { const m = mesas.find((x) => x.id === id); return m ? nombreGrupo(grupoDe(m, mesas)) : '' }
+    const cuantas = (n: number, de: Mesa | undefined) => (n >= (de?.mesas ?? 1) ? '' : n === 1 ? '1 mesa ' : `${n} mesas `)
+    const presta = prestamosDe(mesa.id, cuentas)
+    const recibe = [...new Set(cuenta?.prestamos?.map((p) => p.mesaId))].map((id) => {
+      const t = cuantas(cuenta!.prestamos!.filter((p) => p.mesaId === id).reduce((a, p) => a + p.mesas, 0), mesas.find((x) => x.id === id))
+      return `Con ${t && `${t}de `}${nombreDe(id)}`
+    })
+    const prestadaA = presta.length && !cuenta && !disponible(mesa, cuentas).mesas ? { nombre: nombreDe(presta[0].cuenta.mesaId), cuenta: presta[0].cuenta } : undefined
     const sinPedir = cuenta ? minutosDesde(cuenta.ultimoPedidoEn ?? cuenta.abiertaEn, ahora) : 0
     return {
-      mesa, grupo, nombre: nombreGrupo(grupo), capacidad: grupo.reduce((a, m) => a + m.capacidad, 0), estado, cuenta, reserva,
+      mesa, grupo, nombre: nombreGrupo(grupo), capacidad: puestos(grupo, cuenta, cuentas, config).maximo, estado, cuenta, reserva,
+      prestadaA, uniones: [...recibe, ...(prestadaA ? [] : presta.map((p) => `Presta ${cuantas(p.mesas, mesa)}a ${nombreDe(p.cuenta.mesaId)}`))],
       abiertas, total: abiertas.reduce((a, c) => a + totalCuenta(c), 0), sinPedir, alerta: estado === 'ocupada' && sinPedir >= config.minutosAlerta,
       listos: cuenta ? comandas.filter((k) => k.cuentaId === cuenta.id).flatMap((k) => k.items).filter((i) => i.estado === 'listo').length : 0,
     }

@@ -2,6 +2,7 @@ import {
   activos, borradores, brutoLinea, cobrables, congelarCompartidos, crearLinea, destinoDe, participantes, saldoCuenta, saldos,
   totalLinea, vincularPadrino,
 } from '../domain/cuenta'
+import { colorNuevo, conColores } from '../domain/colores'
 import { redondeoEfectivo, repartir } from '../domain/dinero'
 import { grupoDe, nombreGrupo } from '../domain/mesas'
 import { aplicar2x1 } from '../domain/promos'
@@ -81,14 +82,14 @@ export const sliceCuentas = (set: Set, get: Get) => {
     crearPedido(canal: Exclude<Canal, 'mesa'>, cliente?: Cliente): string {
       let id = ''
       set((s) => {
-        id = nuevaCuenta(s, { canal, cliente, comensales: [{ id: uid(), nombre: cliente?.nombre || 'Cliente' }] }).id
+        id = nuevaCuenta(s, { canal, cliente, comensales: conColores([{ id: uid(), nombre: cliente?.nombre || 'Cliente' }]) }).id
       })
       return id
     },
 
     agregarComensal: (id: string, nombre = '') =>
       editar(id, (c) => {
-        c.comensales.push({ id: uid(), nombre: nombre.trim() || `Comensal ${c.comensales.length + 1}` })
+        c.comensales.push({ id: uid(), nombre: nombre.trim() || `Comensal ${c.comensales.length + 1}`, color: colorNuevo(activos(c)) })
       }),
     renombrarComensal: (id: string, comensalId: string, nombre: string) =>
       editar(id, (c) => {
@@ -217,9 +218,11 @@ export const sliceCuentas = (set: Set, get: Get) => {
         d.lineas.push({
           ...x, id: anuladaId, cantidad, estado: 'anulada', motivoAnulacion: motivo,
           descuento: x.descuento - parte(x.descuento), descuentoPromo: x.descuentoPromo - parte(x.descuentoPromo),
+          ...(x.descuentoCuenta && { descuentoCuenta: x.descuentoCuenta - parte(x.descuentoCuenta) }),
           insumos: x.insumos.map((i) => ({ ...i, cantidad: i.cantidad * (1 - queda) })),
         })
         x.descuento = parte(x.descuento)
+        if (x.descuentoCuenta) x.descuentoCuenta = parte(x.descuentoCuenta)
         x.descuentoPromo = parte(x.descuentoPromo)
         x.insumos = x.insumos.map((i) => ({ ...i, cantidad: i.cantidad * queda }))
         x.cantidad -= cantidad
@@ -258,8 +261,15 @@ export const sliceCuentas = (set: Set, get: Get) => {
         const partes = repartir(Math.min(base, monto), totales)
         ls.forEach((l, i) => {
           if (!partes[i]) return
-          l.descuento = Math.min(brutoLinea(l), l.descuento + partes[i])
-          l.motivoDescuento = d.tipo === 'cortesia' ? `Cortesía: ${d.motivo}` : d.motivo
+          const suma = Math.min(brutoLinea(l) - l.descuento, partes[i])
+          const motivo = `${d.tipo === 'cortesia' ? 'Cortesía' : d.tipo === 'porcentaje' ? `Descuento ${d.valor}%` : 'Descuento'}: ${d.motivo}`
+          const junto = (previo?: string) => (previo && previo !== motivo ? `${previo} + ${motivo}` : motivo)
+          l.descuento += suma
+          if (d.lineaId) l.motivoDescuento = junto(l.motivoDescuento)
+          else {
+            l.descuentoCuenta = (l.descuentoCuenta ?? 0) + suma
+            l.motivoCuenta = junto(l.motivoCuenta)
+          }
         })
       }
       if (dejariaSobrepago(c, cambio)) return MSJ_SOBREPAGO

@@ -1,5 +1,6 @@
 import { Printer } from 'lucide-react'
-import { cobrables, totalCuenta, totalLinea } from '../../domain/cuenta'
+import { Fragment } from 'react'
+import { cobrables, descuentosDeCuenta, desglose, totalCuenta } from '../../domain/cuenta'
 import type { Cuenta } from '../../domain/types'
 import { clp, fechaHora } from '../../lib/formato'
 import { nombreUsuario, useStore } from '../../store'
@@ -11,6 +12,7 @@ export function Comprobante({ cuenta, titulo, pagoId, onCerrar }: { cuenta: Cuen
   const s = useStore()
   const pago = cuenta.pagos.find((p) => p.id === pagoId)
   const total = totalCuenta(cuenta)
+  const generales = descuentosDeCuenta(cobrables(cuenta))
   const propina = Math.round((total * s.config.propinaPct) / 100)
   const cobrado = pago ? pago.monto + pago.propina + pago.redondeo : 0
   const grupos = [{ id: null as string | null, nombre: 'Compartido' }, ...cuenta.comensales].map((c) => ({ ...c, ls: cobrables(cuenta).filter((l) => l.comensalId === c.id) })).filter((g) => g.ls.length)
@@ -38,15 +40,24 @@ export function Comprobante({ cuenta, titulo, pagoId, onCerrar }: { cuenta: Cuen
               <div key={g.id ?? 'c'} className="mb-2">
                 {grupos.length > 1 && <p className="font-bold">{g.nombre}</p>}
                 {g.ls.map((l) => (
-                  <div key={l.id} className="flex justify-between gap-3">
+                  <div key={l.id} className="grid grid-cols-[1fr_auto] gap-x-3">
                     <span>{l.cantidad} {l.nombre}{l.mods.some((m) => m.precio) && <span className="block pl-3">+ {l.mods.filter((m) => m.precio).map((m) => m.nombre).join(', ')}</span>}</span>
-                    <span>{clp(totalLinea(l))}</span>
+                    <span className="text-right">{clp(desglose(l).bruto)}</span>
+                    <Rebaja motivo={l.promo?.nombre ?? 'Promoción'} monto={desglose(l).promo} />
+                    <Rebaja motivo={l.motivoDescuento ?? 'Descuento'} monto={desglose(l).item} />
+                    <Rebaja motivo="Consumo de personal" monto={desglose(l).personal} />
                   </div>
                 ))}
               </div>
             ))}
             <hr className="my-3 border-dashed border-tinta2" />
             <dl className="grid grid-cols-[1fr_auto] gap-y-1">
+              {generales.length > 0 && (
+                <>
+                  <dt>Subtotal</dt><dd className="text-right">{clp(total + generales.reduce((a, d) => a + d.monto, 0))}</dd>
+                  {generales.map((d) => <Fragment key={d.motivo}><dt className="break-words">{d.motivo}<span className="block text-xs">a toda la cuenta</span></dt><dd className="text-right">−{clp(d.monto)}</dd></Fragment>)}
+                </>
+              )}
               <dt>Consumo</dt><dd className="text-right">{clp(total)}</dd>
               <dt>Propina sugerida {s.config.propinaPct}%</dt><dd className="text-right">{clp(propina)}</dd>
               <dt className="text-base font-extrabold">Total</dt><dd className="text-right text-base font-extrabold">{clp(total + propina)}</dd>
@@ -58,3 +69,7 @@ export function Comprobante({ cuenta, titulo, pagoId, onCerrar }: { cuenta: Cuen
     </Modal>
   )
 }
+
+/** Lo que se rebaja de un producto, justo debajo de él. */
+const Rebaja = ({ motivo, monto }: { motivo: string; monto: number }) =>
+  monto > 0 ? <><span className="pl-3 break-words">{motivo}</span><span className="text-right">−{clp(monto)}</span></> : null

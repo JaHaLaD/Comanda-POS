@@ -1,7 +1,7 @@
 import { ArrowLeft, BadgePercent, CircleCheck, HeartHandshake, Printer, TicketCheck, UserRoundCheck, Users } from 'lucide-react'
 import { useState } from 'react'
 import {
-  activos, borradores, cobrables, consumoPorComensal, destinoDe, pagado, parteSiguiente, saldoCuenta, totalCuenta, totalLinea, unidadesDePago, type UnidadPago,
+  activos, borradores, cobrables, consumoPorComensal, desglose, destinoDe, pagado, parteSiguiente, saldoCuenta, totalCuenta, totalLinea, unidadesDePago, type UnidadPago,
 } from '../../domain/cuenta'
 import { grupoDe, nombreGrupo } from '../../domain/mesas'
 import { ticketsDe } from '../../domain/ticket'
@@ -14,6 +14,7 @@ import { ir, useRuta } from '../../ui/hooks'
 import { Boton, BotonIcono, CampoNumero, Contador, Panel, Segmentos } from '../../ui/kit'
 import { Comandas } from '../produccion/Comandas'
 import { imprimeAlEnviar } from '../produccion/impresion'
+import { Punto } from '../../ui/Tonos'
 import { Comprobante } from './Comprobante'
 import { ConsumoPersonal, DescuentoModal } from './Ajustes'
 import { NOMBRE_METODO, Pagar, type Cargo } from './Pagar'
@@ -49,7 +50,7 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
   const tickets = s.comandas.filter((k) => k.cuentaId === cuenta.id).flatMap((k) => ticketsDe(k, s.estaciones, s.usuarios))
   const base = { mesa: 'mesas', mostrador: 'venta', delivery: 'pedidos', retiro: 'pedidos', habitacion: 'pedidos' }[cuenta.canal]
   const divide = cuenta.canal === 'mesa' && cuenta.comensales.length > 1
-  const ahorro = cobrables(cuenta).reduce((a, l) => a + l.cantidad * l.precioUnit - totalLinea(l), 0)
+  const ahorro = cobrables(cuenta).reduce((a, l) => a + desglose(l).bruto - totalLinea(l), 0)
   const cobrar = (c: Cargo) => setCargo(c)
   const alternar = (id: string) => setMarcados((v) => (v.includes(id) ? v.filter((x) => x !== id) : [...v, id]))
 
@@ -142,7 +143,7 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
                         <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
                           <label className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
                             <input type="checkbox" className="size-6 shrink-0 accent-(--accion)" checked={marcados.includes(c.id)} onChange={() => alternar(c.id)} />
-                            <span className="min-w-0"><span className="block truncate font-bold">{c.nombre}</span><span className="cifra block text-sm text-tinta2">{clp(consumo[c.id] ?? 0)}{c.retirado && ' · se retiró'}</span></span>
+                            <span className="min-w-0"><span className="flex items-center gap-2 font-bold"><Punto cuenta={cuenta} id={c.id} /><span className="truncate">{c.nombre}</span></span><span className="cifra block text-sm text-tinta2">{clp(consumo[c.id] ?? 0)}{c.retirado && ' · se retiró'}</span></span>
                           </label>
                           <label className="flex w-full items-center gap-2 text-sm font-semibold sm:w-auto">
                             <HeartHandshake size={20} className="shrink-0" /> Padrino

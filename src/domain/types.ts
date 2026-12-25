@@ -19,6 +19,8 @@ export interface Config {
   reservaAntelacionMin: number
   reservaToleranciaMin: number
   propinaPct: number
+  /** Personas de más que caben en las cabeceras al juntar mesas. Sin definir: 2. */
+  puestosExtraUnion?: number
   /** Frases listas para las notas a estación. Sin definir, se usan las de fábrica (domain/notas.ts). */
   frasesEstacion?: string[]
   /** Permite cambiar de perfil desde el encabezado sin PIN. */
@@ -180,7 +182,10 @@ export interface Mesa {
   id: string
   nombre: string
   zonaId: string
+  /** Personas que se sientan aquí: una silla por persona. */
   capacidad: number
+  /** Con cuántas mesas está armada. Sin definir: 1. */
+  mesas?: number
   /** Posición en el plano, en porcentaje del ancho y alto. */
   x: number
   y: number
@@ -206,6 +211,16 @@ export interface Comensal {
   id: string
   nombre: string
   retirado?: boolean
+  /** Posición en la paleta (domain/colores.ts). */
+  color?: number
+}
+
+/** Mesas y sillas que otra mesa del plano presta mientras la cuenta está abierta. */
+export interface Prestamo {
+  id: string
+  mesaId: string
+  mesas: number
+  sillas: number
 }
 
 export interface ModSeleccionado {
@@ -242,6 +257,9 @@ export interface Linea {
   descuentoPromo: number
   descuento: number
   motivoDescuento?: string
+  /** Parte de «descuento» que viene de un descuento a toda la cuenta. */
+  descuentoCuenta?: number
+  motivoCuenta?: string
   consumoPersonal?: boolean
   motivoAnulacion?: string
   insumos: ConsumoInsumo[]
@@ -298,6 +316,7 @@ export interface Cuenta {
   notasEstacion?: Record<string, string>
   partes?: { total: number; pagadas: number }
   consumoPersonalDe?: string
+  prestamos?: Prestamo[]
   abiertaEn: string
   ultimoPedidoEn?: string
   cerradaEn?: string

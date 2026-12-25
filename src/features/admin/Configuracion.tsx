@@ -4,6 +4,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
 import { frasesDe } from '../../domain/notas'
+import { puestosExtra } from '../../domain/union'
 import type { Canal, Config, TipoLocal } from '../../domain/types'
 import { soloDatos, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
@@ -120,6 +121,7 @@ export function Configuracion() {
             ['directa', 'Directa', 'Tocar una mesa libre abre el pedido con un comensal. Puedes sumar más después.'],
             ['comensales', 'Preguntar comensales', 'Pide cuántos son y sus apodos. Alimenta el aforo y facilita dividir la cuenta.'],
           ]} />
+          <CampoNumero etiqueta="Puestos extra al unir mesas" valor={puestosExtra(c)} onValor={(n) => s.configurar({ puestosExtraUnion: Math.min(8, n) })} ayuda="Personas de más que caben en las cabeceras cuando se juntan dos o más mesas. Las mesas y sillas de cada una se definen en Mesas → Plano → Editar plano." />
           <CampoNumero etiqueta="Alerta de mesa sin pedidos (minutos)" valor={c.minutosAlerta} onValor={(n) => s.configurar({ minutosAlerta: Math.min(600, n) })} ayuda="Pasado este tiempo, la tarjeta de la mesa late suavemente y muestra cuánto lleva sin pedir." />
           <CampoNumero etiqueta="Bloqueo previo de reservas (minutos)" valor={c.reservaAntelacionMin} onValor={(n) => s.configurar({ reservaAntelacionMin: Math.min(1440, n) })} ayuda="Con esta anticipación la mesa se pinta morada." />
           <CampoNumero etiqueta="Espera de reservas (minutos)" valor={c.reservaToleranciaMin} onValor={(n) => s.configurar({ reservaToleranciaMin: Math.min(1440, n) })} ayuda="Si el cliente no llega en este plazo, la mesa vuelve a estar libre." />

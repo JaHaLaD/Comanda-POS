@@ -1,6 +1,6 @@
 import { ArrowRightLeft, Ban, ChevronRight, MessageSquareText, Pencil, Send, TicketCheck } from 'lucide-react'
 import { useState } from 'react'
-import { borradores, brutoLinea, sumar, totalLinea, unidades, vigentes } from '../../domain/cuenta'
+import { activos, borradores, desglose, participantes, sumar, totalLinea, unidades, vigentes } from '../../domain/cuenta'
 import { alternarFrase, frasesDe, MAX_NOTA, tieneFrase } from '../../domain/notas'
 import type { Cuenta, EstadoItem, Estacion, Linea } from '../../domain/types'
 import { clp, plural } from '../../lib/formato'
@@ -8,6 +8,7 @@ import { usePuede, useStore } from '../../store'
 import { pedirAutorizacion } from '../../ui/autorizacion'
 import { resultado } from '../../ui/avisos'
 import { ir } from '../../ui/hooks'
+import { estiloTono, Punto, Puntos } from '../../ui/Tonos'
 import { Boton, Chip, Contador, Modal } from '../../ui/kit'
 
 const NOMBRE_ESTADO: Record<EstadoItem, string> = { pendiente: 'En cola', preparando: 'Preparando', listo: 'Listo', entregado: 'Entregado', anulado: 'Anulado' }
@@ -62,7 +63,7 @@ export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
       <div className="space-y-5">
         {grupos.map((g) => (
           <section key={g.id ?? 'todos'}>
-            <h3 className="flex justify-between border-b-2 border-tinta pb-1"><span>{g.nombre}</span><span className="cifra">{clp(sumar(g.ls))}</span></h3>
+            <h3 className="flex items-center justify-between gap-2 border-b-2 border-tinta pb-1"><span className="flex min-w-0 items-center gap-2">{cuenta.canal === 'mesa' && (g.id ? <Punto cuenta={cuenta} id={g.id} /> : <Puntos cuenta={cuenta} ids={activos(cuenta).map((c) => c.id)} />)}<span className="min-w-0 break-words">{g.nombre}</span></span><span className="cifra">{clp(sumar(g.ls))}</span></h3>
             <ul className="divide-y divide-linea">
               {g.ls.map((l) => {
                 const nuevo = l.estado === 'borrador'
@@ -74,10 +75,12 @@ export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
                         {l.mods.length > 0 && <p className="text-sm text-tinta2">{l.mods.map((m) => m.nombre).join(' · ')}</p>}
                         {l.nota && <p className="text-sm font-semibold">«{l.nota}»</p>}
                         {l.promo && <p className="text-sm text-tinta2">{l.promo.nombre}</p>}
-                        {l.motivoDescuento && <p className="text-sm text-tinta2">{l.motivoDescuento} (−{clp(l.descuento)})</p>}
+                        {!l.comensalId && l.compartidaEntre && l.compartidaEntre.length < activos(cuenta).length && <p className="text-sm text-tinta2">Entre {participantes(cuenta, l).map((id) => cuenta.comensales.find((c) => c.id === id)?.nombre).join(', ')}</p>}
+                        {desglose(l).item > 0 && <p className="text-sm text-tinta2">{l.motivoDescuento ?? 'Descuento'} (−{clp(desglose(l).item)})</p>}
+                        {desglose(l).cuenta > 0 && <p className="text-sm text-tinta2">A toda la cuenta · {l.motivoCuenta} (−{clp(desglose(l).cuenta)})</p>}
                       </div>
                       <div className="text-right">
-                        <p className="cifra font-bold">{totalLinea(l) < l.cantidad * l.precioUnit && <s className="mr-1.5 text-sm font-normal text-tinta2">{clp(brutoLinea(l) + l.descuentoPromo)}</s>}{clp(totalLinea(l))}</p>
+                        <p className="cifra font-bold">{totalLinea(l) < desglose(l).bruto && <s className="mr-1.5 text-sm font-normal text-tinta2">{clp(desglose(l).bruto)}</s>}{clp(totalLinea(l))}</p>
                         {!nuevo && <p className="text-sm font-semibold text-tinta2">{estadoDe(l)}</p>}
                       </div>
                     </div>
@@ -116,7 +119,7 @@ export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
         <Modal titulo={`¿Para quién es ${accion.linea.nombre}?`} onCerrar={() => setAccion(null)} ancho="max-w-md">
           <div className="grid gap-2">
             {[{ id: null as string | null, nombre: 'Todos / Compartido', retirado: false }, ...cuenta.comensales].filter((c) => !c.retirado).map((c) => (
-              <Boton key={c.id ?? 'todos'} variante={c.id === accion.linea.comensalId ? 'primario' : 'borde'} onClick={() => { resultado(s.moverLinea(cuenta.id, accion.linea.id, c.id)); setAccion(null) }}>{c.nombre}</Boton>
+              <Boton key={c.id ?? 'todos'} aria-pressed={c.id === accion.linea.comensalId} {...(c.id && { className: 'tono', style: estiloTono(cuenta, c.id) })} variante={c.id === accion.linea.comensalId ? 'primario' : 'borde'} onClick={() => { resultado(s.moverLinea(cuenta.id, accion.linea.id, c.id)); setAccion(null) }}>{c.nombre}</Boton>
             ))}
           </div>
         </Modal>

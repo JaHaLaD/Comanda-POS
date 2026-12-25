@@ -1,4 +1,4 @@
-import { BellRing, Clock, Copy, LayoutGrid, Map, Users } from 'lucide-react'
+import { BellRing, Clock, Copy, LayoutGrid, Link2, Map, Users } from 'lucide-react'
 import { useState } from 'react'
 import { activos, totalCuenta } from '../../domain/cuenta'
 import { clp, duracion, hora, plural } from '../../lib/formato'
@@ -28,12 +28,13 @@ export function Mesas() {
     else ir(`cuenta/${r.id}`)
   }
   const tocar = (m: MesaViva) => {
-    if (m.abiertas.length > 1) setDoble(m)
+    if (m.prestadaA) ir(`cuenta/${m.prestadaA.cuenta.id}`)
+    else if (m.abiertas.length > 1) setDoble(m)
     else if (m.cuenta) ir(`${m.estado === 'cuenta' && puede('cobrar') ? 'cobro' : 'cuenta'}/${m.cuenta.id}`)
     else if (m.reserva) setReservada(m)
     else abrirLibre(m)
   }
-  const cuantas = (e: MesaViva['estado']) => salon.filter((m) => m.estado === e).length
+  const cuantas = (e: MesaViva['estado']) => salon.filter((m) => m.estado === e && !m.prestadaA).length
 
   return (
     <div className="space-y-4 p-3 sm:p-5">
@@ -78,6 +79,13 @@ export function Mesas() {
 
 function Tarjeta({ m, onClick }: { m: MesaViva; onClick: () => void }) {
   const estado = useStore()
+  if (m.prestadaA)
+    return (
+      <button type="button" onClick={onClick} className="flex min-h-40 flex-col rounded-2xl border-2 border-dashed border-ocupada bg-panel p-3.5 text-left transition active:scale-[.98]">
+        <span className="text-xl leading-tight font-extrabold [font-stretch:110%]">{m.nombre}</span>
+        <span className="mt-auto flex items-center gap-1.5 font-bold"><Link2 size={18} className="shrink-0" /> Unida a {m.prestadaA.nombre}</span>
+      </button>
+    )
   const e = ESTILO_ESTADO[m.estado]
   const gente = m.cuenta ? activos(m.cuenta) : []
   return (
@@ -87,6 +95,7 @@ function Tarjeta({ m, onClick }: { m: MesaViva; onClick: () => void }) {
         <span className="cifra flex items-center gap-1 text-sm font-bold"><Users size={16} />{m.cuenta ? `${gente.length}/` : ''}{m.capacidad}</span>
       </span>
       <span className="font-bold">{e.nombre}</span>
+      {m.uniones.map((x) => <span key={x} className="flex items-center gap-1 text-sm font-semibold"><Link2 size={15} className="shrink-0" /> {x}</span>)}
       {m.cuenta && (
         <>
           <span className="mt-1 line-clamp-2 text-sm leading-snug">{gente.map((c) => c.nombre).join(', ')}</span>

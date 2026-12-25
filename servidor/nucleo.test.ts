@@ -263,6 +263,18 @@ describe('sincronizar con el servidor del local', () => {
     expect(enviar(EB, [], 0).filas.some((f) => f.id === 'q')).toBe(false)
   })
 
+  it('un garzón une mesas sin editar el plano, y el otro equipo lo ve con los mismos colores', () => {
+    const r = a.getState().abrirMesa('m-8', ['x', 'y', 'z'], undefined, { 'm-4': 1 }) as { id: string }
+    sinc(a); sinc(b)
+    expect(cuenta(b, r.id).prestamos).toEqual(cuenta(a, r.id).prestamos)
+    expect(cuenta(b, r.id).comensales.map((c) => c.color)).toEqual(cuenta(a, r.id).comensales.map((c) => c.color))
+    expect(b.getState().sumarMesas(r.id, { 'm-4': 1 })).toBeUndefined()
+    b.getState().devolverMesa(r.id, 'm-4')
+    sinc(b); sinc(a)
+    expect(cuenta(a, r.id).prestamos).toEqual([])
+    expect(a.getState().sinc.rechazos).toEqual([])
+  })
+
   it('un equipo aprobado pero alterado no puede robar', () => {
     const { token } = local.iniciar_turno(EA, { p_usuario: '#01', p_pin: '739182' }) as { token: string }
     local.guardar_usuario(EA, { p_token: token, p_usuario: a.getState().usuarios.find((x) => x.id === '#04')!, p_pin: '482915' })
@@ -281,6 +293,7 @@ describe('sincronizar con el servidor del local', () => {
     // Bajar la cuenta sin aprobación.
     expect(mov('#04', linea('estado', 'anulada'))).toMatch(/aprobación/)
     expect(mov('#04', linea('descuento', l.precioUnit))).toMatch(/aprobación/)
+    expect(mov('#04', linea('descuentoCuenta', 100))).toMatch(/aprobación/)
     expect(mov('#04', linea('consumoPersonal', true))).toMatch(/aprobación/)
     expect(mov('#04', linea('precioUnit', 1))).toMatch(/precio/)
     expect(mov('#04', linea('estado', 'borrador'))).toBeDefined()

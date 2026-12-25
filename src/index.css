@@ -2,8 +2,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Regla de color: la interfaz es neutra (tinta sobre gris frío) y el color se reserva para el
- * estado de las mesas y las alertas, así un vistazo basta para saber qué pasa en el salón.
+ * Regla de color: la interfaz es neutra (tinta sobre gris frío). El color fuerte se reserva para el estado de las mesas y
+ * las alertas; los pasteles suaves (.tono) identifican a cada comensal dentro de una mesa.
  */
 :root {
   --fondo: #e9eeec;
@@ -99,6 +99,15 @@
   .anim-subir { animation: none; }
   .anim-latir { animation: none; box-shadow: 0 0 0 4px color-mix(in srgb, var(--ocupada) 45%, transparent); }
 }
+
+/* Color de un comensal: transparente sobre el panel, así sirve de día y de noche. */
+.tono {
+  --t: hsl(var(--h) var(--s) 62% / .42);
+  background: linear-gradient(var(--t), var(--t)), var(--panel);
+  border-color: hsl(var(--h) calc(var(--s) * .7) 48% / .6);
+  color: var(--tinta);
+}
+.tono[aria-pressed='true'] { --t: hsl(var(--h) var(--s) 62% / .6); border-color: var(--tinta); box-shadow: 0 0 0 1px var(--tinta); }
 
 /* Borde troquelado de papel de comanda. */
 .ticket {

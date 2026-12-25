@@ -1,6 +1,6 @@
 import { Check, Link2, Lock, Pencil, Plus, Split, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { grupoDe } from '../../domain/mesas'
+import { abierta, grupoDe } from '../../domain/mesas'
 import type { Mesa, Zona } from '../../domain/types'
 import { clp, duracion, hora } from '../../lib/formato'
 import { useStore } from '../../store'
@@ -71,7 +71,7 @@ export function Plano({ zona, salon, onTocar }: { zona: Zona; salon: MesaViva[];
         {editando ? (
           <>
             <p className="w-full text-sm text-tinta2">Arrastra para mover. Toca una o más mesas para elegirlas.</p>
-            <Boton variante="borde" onClick={() => setFicha({ zonaId: zona.id, capacidad: 4, forma: 'cuadrada', nombre: '', ...lugarLibre(mesas) })}><Plus size={20} /> Agregar mesa</Boton>
+            <Boton variante="borde" onClick={() => setFicha({ zonaId: zona.id, capacidad: 4, mesas: 1, forma: 'cuadrada', nombre: '', ...lugarLibre(mesas) })}><Plus size={20} /> Agregar mesa</Boton>
             <Boton variante="borde" disabled={elegidas.length < 2} onClick={() => resultado(s.unirMesas(elegidas), 'Mesas unidas') && setMarcadas([])}><Link2 size={20} /> Unir{elegidas.length > 1 && ` (${elegidas.length})`}</Boton>
             <Boton variante="borde" disabled={!unida} onClick={() => { elegidas.forEach((id) => s.dividirMesas(id)); setMarcadas([]); resultado(undefined, 'Mesas divididas') }}><Split size={20} /> Dividir</Boton>
             <Boton variante="borde" disabled={!una} onClick={() => una && setFicha(una)}><Pencil size={20} /> Editar</Boton>
@@ -99,6 +99,12 @@ export function Plano({ zona, salon, onTocar }: { zona: Zona; salon: MesaViva[];
               const [ma, mb] = [medidas(m), medidas(p)]
               return <line key={m.id} x1={a.x + ma.w / 2} y1={a.y + ma.h / 2} x2={b.x + mb.w / 2} y2={b.y + mb.h / 2} stroke="var(--tinta)" strokeWidth="10" vectorEffect="non-scaling-stroke" />
             })}
+            {s.cuentas.filter(abierta).flatMap((c) => (c.prestamos ?? []).map((k) => {
+              const [m, p] = [mesas.find((x) => x.id === k.mesaId), mesas.find((x) => x.id === c.mesaId)]
+              if (!m || !p) return null
+              const [a, b, ma, mb] = [pos(m), pos(p), medidas(m), medidas(p)]
+              return <line key={k.id} x1={a.x + ma.w / 2} y1={a.y + ma.h / 2} x2={b.x + mb.w / 2} y2={b.y + mb.h / 2} stroke="var(--ocupada)" strokeWidth="8" strokeDasharray="12 7" vectorEffect="non-scaling-stroke" />
+            }))}
           </svg>
           {mesas.map((m) => {
             const viva = salon.find((v) => v.mesa.id === (m.unidaA ?? m.id))
@@ -110,18 +116,18 @@ export function Plano({ zona, salon, onTocar }: { zona: Zona; salon: MesaViva[];
             return (
               <button
                 key={m.id} type="button" aria-pressed={editando ? marcada : undefined}
-                aria-label={`${m.nombre}, ${e.nombre}`}
+                aria-label={`${m.nombre}, ${viva.prestadaA ? `unida a ${viva.prestadaA.nombre}` : e.nombre}`}
                 onPointerDown={(ev) => bajar(ev, m)} onPointerMove={(ev) => mover(ev, m)} onPointerUp={soltar} onPointerCancel={() => setArrastre(null)}
                 onClick={(ev) => { if (!editando) onTocar(viva); else if (ev.detail === 0) alternar(m.id) }}
                 style={{ left: `${p.x}%`, top: `${p.y}%`, width: `${w}%`, height: `${h}%` }}
-                className={`absolute flex flex-col items-center justify-center overflow-hidden px-2 text-center leading-tight ${e.clase} ${m.forma === 'redonda' ? 'rounded-[45%]' : m.forma === 'barra' ? 'rounded-t-[40%] rounded-b-xl' : 'rounded-2xl'} ${editando ? 'touch-none cursor-grab' : 'active:scale-95'} ${marcada ? 'outline-4 outline-offset-2 outline-tinta' : ''} ${viva.alerta && !editando ? 'anim-latir' : ''} ${arrastre?.id === m.id ? 'z-10 shadow-2xl' : ''}`}
+                className={`absolute flex flex-col items-center justify-center overflow-hidden px-2 text-center leading-tight ${viva.prestadaA ? 'border-2 border-dashed border-ocupada bg-panel' : e.clase} ${m.forma === 'redonda' ? 'rounded-[45%]' : m.forma === 'barra' ? 'rounded-t-[40%] rounded-b-xl' : 'rounded-2xl'} ${editando ? 'touch-none cursor-grab' : 'active:scale-95'} ${marcada ? 'outline-4 outline-offset-2 outline-tinta' : ''} ${viva.alerta && !editando ? 'anim-latir' : ''} ${arrastre?.id === m.id ? 'z-10 shadow-2xl' : ''}`}
               >
                 <span className="text-base font-extrabold sm:text-lg">{m.nombre}</span>
-                <span className="text-xs font-bold sm:text-sm">{m.unidaA ? 'Unida' : e.nombre}</span>
+                <span className="text-xs font-bold sm:text-sm">{m.unidaA || viva.prestadaA ? 'Unida' : e.nombre}</span>
                 {!m.unidaA && viva.cuenta && <span className="cifra text-sm font-bold">{clp(viva.total)}</span>}
                 {!m.unidaA && viva.alerta && <span className="text-xs font-bold">{duracion(viva.sinPedir)} sin pedir</span>}
                 {!m.unidaA && !viva.cuenta && viva.reserva && <span className="cifra text-xs font-semibold">{hora(viva.reserva.fechaHora)} {viva.reserva.nombre.split(' ')[0]}</span>}
-                {viva.estado === 'libre' && <span className="text-xs">{m.capacidad} pers.</span>}
+                {viva.estado === 'libre' && !viva.prestadaA && <span className="text-xs">{m.unidaA ? m.capacidad : viva.grupo.length > 1 ? m.capacidad : viva.capacidad} pers.</span>}
               </button>
             )
           })}
@@ -145,7 +151,10 @@ function FichaMesa({ mesa, onCerrar }: { mesa: Partial<Mesa>; onCerrar: () => vo
         <Campo etiqueta="Nombre" placeholder="Mesa 17" value={m.nombre} onChange={(e) => setM({ ...m, nombre: e.target.value })} />
         <Lista etiqueta="Zona" value={m.zonaId} disabled={!!mesa.unidaA} onChange={(e) => setM({ ...m, zonaId: e.target.value })}>{zonas.map((z) => <option key={z.id} value={z.id}>{z.nombre}</option>)}</Lista>
         <Segmentos etiqueta="Forma" valor={m.forma} onCambio={(forma) => setM({ ...m, forma })} opciones={[{ id: 'cuadrada', nombre: 'Rectangular' }, { id: 'redonda', nombre: 'Redonda' }, { id: 'barra', nombre: 'Puesto de barra' }]} />
-        <div className="flex items-center justify-between"><span className="font-semibold">Capacidad</span><Contador etiqueta="Capacidad" valor={m.capacidad} onMenos={() => setM({ ...m, capacidad: Math.max(1, m.capacidad - 1) })} onMas={() => setM({ ...m, capacidad: m.capacidad + 1 })} /></div>
+        <div className="flex items-center justify-between gap-3"><span><span className="block font-semibold">Sillas</span><span className="block text-sm text-tinta2">Cuántas personas se sientan.</span></span><Contador etiqueta="Sillas" valor={m.capacidad} onMenos={() => setM({ ...m, capacidad: Math.max(1, m.capacidad - 1) })} onMas={() => setM({ ...m, capacidad: m.capacidad + 1 })} /></div>
+        {m.forma !== 'barra' && (
+          <div className="flex items-center justify-between gap-3"><span><span className="block font-semibold">Mesas que la forman</span><span className="block text-sm text-tinta2">Con más de una, puede prestar solo una parte a la mesa vecina.</span></span><Contador etiqueta="Mesas que la forman" valor={m.mesas ?? 1} onMenos={() => setM({ ...m, mesas: Math.max(1, (m.mesas ?? 1) - 1) })} onMas={() => setM({ ...m, mesas: Math.min(20, (m.mesas ?? 1) + 1) })} /></div>
+        )}
       </div>
     </Modal>
   )
