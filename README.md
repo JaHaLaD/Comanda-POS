@@ -69,13 +69,17 @@ Reemplazará a Supabase: un PC del local guarda los datos y sirve la app a los d
 
 ```bash
 npm run build:local
-npm run servidor -- --datos C:\Comanda --puerto 8080 --red   # sin --red atiende solo a este PC
+npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender a la red
 ```
 
 - **Código.** `servidor/nucleo.ts` tiene los datos y las reglas (SQLite incluido en Node, cada venta se fuerza al disco); `servidor/http.ts`, la entrada por la red; `src/nube/local.ts`, el lado de la app. Compilada así, la app no contiene Supabase.
 - **Equipos.** Sin la llave de un equipo aprobado solo se puede descargar la app y probar un código (8 caracteres, un uso, 10 minutos). La llave va en una cookie `HttpOnly`; el servidor guarda su huella. Quitar un equipo lo corta al momento y borra sus datos cuando se conecta.
 - **Firmas.** Un equipo solo puede enviar cambios a nombre de quien escribió su PIN en él.
-- **Pendiente.** Cifrado HTTPS (hasta entonces `--red` es solo para pruebas, y en los celulares no hay instalación ni ingreso sin conexión), instalador de Windows, respaldos y traspaso de datos.
+- **Cifrado.** `servidor/certificados.ts` crea la autoridad del local (`autoridad.pem`, secreta), que solo puede firmar direcciones de redes privadas. Los demás equipos la instalan una vez y entran por `https://IP:8443`. Por `http://IP:8080` otro equipo solo recibe el certificado, y solo mientras haya un código vigente; el propio PC usa `http://localhost:8080`.
+- **Reglas de dinero.** `servidor/reglas.ts` exige otra vez permisos y aprobaciones: cobrar, descontar, anular, retirar, editar el plano y cerrar con saldo.
+- **Dirección fija.** El navegador guarda datos y llave por dirección: si cambia la IP del PC, hay que autorizar los equipos de nuevo. Conviene reservarla en el router.
+- **Registro.** Ingresos, equipos e intentos rechazados, en Configuración → Registro de accesos.
+- **Pendiente.** Instalador de Windows, respaldos y traspaso de datos.
 - **Misma regla en dos lugares.** Mientras exista Supabase, `servidor/nucleo.ts` y `supabase/*.sql` deben cambiar juntos.
 
 ## Nube (Supabase)

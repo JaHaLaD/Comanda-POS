@@ -1,13 +1,19 @@
 import { readFile } from 'node:fs/promises'
+import { createServer as crearHttps } from 'node:https'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { isIP } from 'node:net'
-import { hostname, networkInterfaces } from 'node:os'
+import { hostname } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
+import { ipsLocales, type Certificados } from './certificados'
+import { paginaCerrada, paginaInstalar } from './instalar'
 import { FUNCIONES, type Local } from './nucleo'
 
 /** Entrada por la red. Quien no tenga la llave de un equipo aprobado solo puede descargar la app y probar un código. */
 
-const COOKIE = 'comanda_equipo'
+/** Con «__Host-» el navegador solo acepta y envía la llave por la conexión cifrada. */
+const COOKIE = { cifrada: '__Host-comanda_equipo', pc: 'comanda_equipo' }
+const MAX_CONEXIONES_POR_IP = 60
+const MAX_VIVOS_POR_EQUIPO = 12
 const MAX_CUERPO = 4 * 1024 * 1024
 const TIPOS: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -33,7 +39,14 @@ function freno(max: number, cadaMs: number) {
   }
 }
 
-export function crearServidor(local: Local, carpeta: string): Server & { cerrarTodo: () => Promise<void> } {
+export interface Servidor {
+  /** Sin cifrar. La app solo se entrega a este mismo PC; a los demás, el certificado. */
+  http: Server
+  https: Server
+  renovar: () => void
+  cerrarTodo: () => Promise<void>
+}
+export function crearServidor(local: Local, carpeta: string, certificados: Certificados): Servidor {
   const vivos = new Map<ServerResponse, string>()
   const codigosPorIp = freno(10, 10 * 60_000)
   const codigosEnTotal = freno(600, 10 * 60_000)
@@ -51,15 +64,18 @@ export function crearServidor(local: Local, carpeta: string): Server & { cerrarT
     r.end(JSON.stringify(datos))
   }
 
-  async function api(q: IncomingMessage, r: ServerResponse, ruta: string): Promise<void> {
-    const llave = /(?:^|;\s*)comanda_equipo=([\w-]{43})(?:;|$)/.exec(q.headers.cookie ?? '')?.[1]
+  async function api(q: IncomingMessage, r: ServerResponse, ruta: string, cifrada: boolean): Promise<void> {
+    const galleta = cifrada ? COOKIE.cifrada : COOKIE.pc
+    const valor = (q.headers.cookie ?? '').split(/;\s*/).find((x) => x.startsWith(`${galleta}=`))?.slice(galleta.length + 1)
+    const llave = valor && /^[\w-]{43}$/.test(valor) ? valor : undefined
     const equipo = local.equipoDe(llave)
     const aprobado = typeof equipo === 'object'
     if (ruta === '/api/estado' && q.method === 'GET')
-      return responder(r, 200, aprobado ? { aprobado, equipo: equipo.nombre, ...local.estado(), direcciones: direcciones(servidor) } : { aprobado, anulado: equipo === 'anulado' })
+      return responder(r, 200, aprobado ? { aprobado, equipo: equipo.nombre, ...local.estado(), direcciones: direcciones(http, https), huella: certificados.huella } : { aprobado, anulado: equipo === 'anulado' })
 
     if (ruta === '/api/vivo' && q.method === 'GET') {
       if (!aprobado) return responder(r, 401, { error: 'Equipo no autorizado.', codigo: 'equipo' })
+      if ([...vivos.values()].filter((id) => id === equipo.id).length >= MAX_VIVOS_POR_EQUIPO) return responder(r, 429, { error: 'Demasiadas ventanas abiertas.' })
       r.writeHead(200, { ...CABECERAS, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
       r.write(`retry: 2000\ndata: ${local.rev()}\n\n`)
       vivos.set(r, equipo.id)
@@ -69,14 +85,14 @@ export function crearServidor(local: Local, carpeta: string): Server & { cerrarT
 
     if (q.method !== 'POST') return responder(r, 404, { error: 'No existe.' })
     // Otra página abierta en el mismo celular no puede mandar órdenes a nombre del equipo.
-    if (!mismoOrigen(q) || !/^application\/json\b/.test(q.headers['content-type'] ?? '')) return responder(r, 403, { error: 'Solicitud no permitida.' })
+    if (!mismoOrigen(q, cifrada) || !/^application\/json\b/.test(q.headers['content-type'] ?? '')) return responder(r, 403, { error: 'Solicitud no permitida.' })
 
     if (ruta === '/api/aprobar') {
       if (!codigosPorIp(q.socket.remoteAddress ?? '') || !codigosEnTotal('todos')) return responder(r, 429, { error: 'Demasiados intentos. Espera unos minutos.' })
       const p = await cuerpo(q, 2048)
       const x = local.aprobar(p.codigo, p.nombre)
       if ('error' in x) return responder(r, 200, x)
-      return responder(r, 200, { ok: true }, { 'Set-Cookie': `${COOKIE}=${x.llave}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000` })
+      return responder(r, 200, { ok: true }, { 'Set-Cookie': `${galleta}=${x.llave}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${cifrada ? '; Secure' : ''}` })
     }
 
     if (!aprobado) return responder(r, 401, { error: 'Este equipo no está autorizado.', codigo: 'equipo', anulado: equipo === 'anulado' })
@@ -99,35 +115,70 @@ export function crearServidor(local: Local, carpeta: string): Server & { cerrarT
     r.end(q.method === 'HEAD' ? undefined : datos)
   }
 
-  const servidor = createServer({ requestTimeout: 30_000, headersTimeout: 10_000, maxHeaderSize: 8192 }, (q, r) => {
+  /** Sin cifrar y desde otro equipo: solo el certificado, y solo mientras un administrador está autorizando a alguien. */
+  function instalar(q: IncomingMessage, r: ServerResponse, ruta: string): void {
+    if (q.method !== 'GET') return responder(r, 403, { error: 'Usa la dirección cifrada.' })
+    const abierto = local.hayCodigos()
+    if (ruta === '/comanda.crt' && abierto) {
+      r.writeHead(200, { ...CABECERAS, 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="comanda.crt"', 'Cache-Control': 'no-store' })
+      r.end(certificados.autoridad)
+      return
+    }
+    if (ruta !== '/') return responder(r, 404, { error: 'No existe.' })
+    r.writeHead(200, { ...CABECERAS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+    const ip = (q.socket.localAddress ?? '').replace(/^::ffff:/, '')
+    r.end(abierto ? paginaInstalar(`https://${ip}:${puertoDe(https)}`, certificados.huella) : paginaCerrada())
+  }
+
+  const atender = (cifrada: boolean) => (q: IncomingMessage, r: ServerResponse) => {
     void (async () => {
       if (!anfitrionValido(q.headers.host)) return responder(r, 421, { error: 'Dirección no válida.' })
       let ruta: string
       try { ruta = decodeURIComponent(new URL(q.url ?? '/', 'http://x').pathname) } catch { return responder(r, 400, { error: 'Dirección no válida.' }) }
       if (ruta.includes('\0')) return responder(r, 400, { error: 'Dirección no válida.' })
-      await (ruta.startsWith('/api/') ? api(q, r, ruta) : archivo(q, r, ruta))
+      if (!cifrada && !desdeEstePc(q)) return instalar(q, r, ruta)
+      await (ruta.startsWith('/api/') ? api(q, r, ruta, cifrada) : archivo(q, r, ruta))
     })().catch((e: unknown) => {
       if (r.headersSent) return r.destroy()
       if (e instanceof Invalido) return responder(r, e.estado, { error: e.message }, { Connection: 'close' })
       console.error(new Date().toISOString(), 'Error interno:', e)
       responder(r, 500, { error: 'Error interno.' })
     })
-  })
-  return Object.assign(servidor, {
-    cerrarTodo: () => new Promise<void>((ok) => {
+  }
+  const limites = { requestTimeout: 30_000, headersTimeout: 10_000, maxHeaderSize: 8192 }
+  const http: Server = createServer(limites, atender(false))
+  const https = crearHttps({ ...limites, ...certificados.sitio(), minVersion: 'TLSv1.2', handshakeTimeout: 10_000 }, atender(true))
+  // Un solo equipo del wifi no puede acaparar el servidor.
+  const porIp = new Map<string, number>()
+  for (const s of [http, https]) {
+    s.on('connection', (c) => {
+      const ip = c.remoteAddress ?? ''
+      const n = (porIp.get(ip) ?? 0) + 1
+      if (n > MAX_CONEXIONES_POR_IP) return void c.destroy()
+      porIp.set(ip, n)
+      c.on('close', () => { const m = porIp.get(ip)! - 1; if (m) porIp.set(ip, m); else porIp.delete(ip) })
+    })
+  }
+  return {
+    http, https,
+    renovar: () => https.setSecureContext({ ...certificados.sitio(), minVersion: 'TLSv1.2' }),
+    cerrarTodo: async () => {
       clearInterval(latido)
       for (const v of vivos.keys()) v.end()
-      servidor.close(() => ok())
-      servidor.closeAllConnections()
-    }),
-  })
+      await Promise.all([http, https].map((s) => new Promise<void>((ok) => { s.close(() => ok()); s.closeAllConnections() })))
+    },
+  }
 }
 
-/** Lo que hay que escribir en otro equipo del local para llegar aquí. */
-export function direcciones(s: Server): string[] {
-  const a = s.address()
-  if (!a || typeof a === 'string' || a.address.startsWith('127.')) return []
-  return Object.values(networkInterfaces()).flat().filter((x) => x && x.family === 'IPv4' && !x.internal).map((x) => `http://${x!.address}:${a.port}`)
+const esLocal = (ip: string | undefined) => !!ip && /^(::ffff:)?127\.|^::1$/.test(ip)
+const desdeEstePc = (q: IncomingMessage) => esLocal(q.socket.remoteAddress) && esLocal(q.socket.localAddress)
+const puertoDe = (s: { address: Server['address'] }) => { const a = s.address(); return a && typeof a === 'object' ? a.port : 0 }
+export interface Direccion { instalar: string; app: string }
+/** Lo que hay que abrir en otro equipo del local para llegar aquí. */
+export function direcciones(http: Server, https: Pick<Server, 'address'>): Direccion[] {
+  const a = https.address()
+  if (!a || typeof a === 'string' || esLocal(a.address)) return []
+  return ipsLocales().map((ip) => ({ instalar: `http://${ip}:${puertoDe(http)}`, app: `https://${ip}:${a.port}` }))
 }
 
 class Invalido extends Error { constructor(public estado: number, m: string) { super(m) } }
@@ -153,6 +204,6 @@ function anfitrionValido(host: string | undefined): boolean {
   const yo = hostname().toLowerCase()
   return h === 'localhost' || !!isIP(h) || h === yo || h === `${yo}.local`
 }
-function mismoOrigen(q: IncomingMessage): boolean {
-  try { return new URL(q.headers.origin ?? '').host === q.headers.host } catch { return false }
+function mismoOrigen(q: IncomingMessage, cifrada: boolean): boolean {
+  try { return q.headers.origin === `${cifrada ? 'https' : 'http'}://${q.headers.host}` && !!q.headers.host } catch { return false }
 }

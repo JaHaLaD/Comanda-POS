@@ -14,9 +14,11 @@ import { LOCAL, SIN_SERVIDOR } from './modo'
 const ESPERA_MS = 8000
 const S = () => useStore.getState()
 
+/** «instalar» entrega el certificado; «app» es la dirección cifrada. */
+export interface Direccion { instalar: string; app: string }
 type Estado = 'revisando' | 'sin_servidor' | 'sin_permiso' | 'crear' | 'otro' | 'listo'
 /** Qué ve este equipo antes de la pantalla de ingreso. Uno que ya entró antes abre aunque el PC esté apagado. */
-export const usePuerta = create<{ estado: Estado; anulado?: boolean; direcciones: string[] }>(() => ({ estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [] }))
+export const usePuerta = create<{ estado: Estado; anulado?: boolean; direcciones: Direccion[]; huella?: string; alertas: number }>(() => ({ estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [], alertas: 0 }))
 
 /** undefined = el servidor no respondió como se esperaba. */
 export async function pedir(funcion: string, datos?: object): Promise<{ estado: number; datos: any } | undefined> {
@@ -29,7 +31,7 @@ export async function pedir(funcion: string, datos?: object): Promise<{ estado: 
   } catch { return undefined }
 }
 
-export interface EstadoServidor { aprobado: boolean; anulado?: boolean; local?: string; listo?: boolean; direcciones?: string[] }
+export interface EstadoServidor { aprobado: boolean; anulado?: boolean; local?: string; listo?: boolean; direcciones?: Direccion[]; huella?: string }
 export async function revisarPuerta(): Promise<void> {
   const r = await pedir('estado')
   if (!r || r.estado !== 200) return usePuerta.setState({ estado: vinculado() ? 'listo' : 'sin_servidor' })
@@ -39,7 +41,7 @@ export async function revisarPuerta(): Promise<void> {
     if (e.anulado && vinculado()) { olvidarTodo(); location.reload(); return }
     return usePuerta.setState({ estado: 'sin_permiso', anulado: e.anulado })
   }
-  usePuerta.setState({ direcciones: e.direcciones ?? [] })
+  usePuerta.setState({ direcciones: e.direcciones ?? [], huella: e.huella })
   if (vinculado()) {
     if (leerLocal() === e.local && e.listo) return usePuerta.setState({ estado: 'listo' })
     if (S().sinc.cola.length) return usePuerta.setState({ estado: 'otro' })

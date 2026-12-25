@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeE
 import { DatabaseSync } from 'node:sqlite'
 import { aplicarEn, TABLAS, type Cambio, type Fila, type Movimiento } from '../src/domain/movimientos'
 import { puede } from '../src/domain/permisos'
+import { Rechazo, revisar } from './reglas'
 import type { Autorizacion, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario } from '../src/domain/types'
 
 /**
@@ -11,8 +12,6 @@ import type { Autorizacion, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario
 
 type Objeto = Record<string, any>
 type Falla = { error: string; codigo?: string }
-/** El motivo se le muestra a la persona; el movimiento completo se deshace. */
-class Rechazo extends Error {}
 
 const DIA = 86_400_000
 const SESION_MS = 16 * 3600_000
@@ -92,6 +91,11 @@ export function abrirLocal(archivo: string) {
   const anotar = (tipo: string, equipoId: string | null, usuarioId: string | null = null, detalle = '') =>
     hacer('insert into registro (fecha, tipo, equipo_id, usuario_id, detalle) values (?, ?, ?, ?, ?)', Date.now(), tipo, equipoId, usuarioId, detalle)
 
+  const SOSPECHOSOS = "('codigo_rechazado', 'pin_bloqueado', 'equipo_anulado_intento', 'cambio_rechazado')"
+  const alertas = () => uno<{ n: number }>(`select count(*) n from registro where tipo in ${SOSPECHOSOS} and id > ?`, Number(ajuste('registro_visto') ?? 0))!.n
+  // El registro no puede llenar el disco del PC.
+  const podarRegistro = () => hacer('delete from registro where id <= (select max(id) from registro) - 50000')
+
   // ---------- Filas ----------
   const leer = (t: string, id: string) => {
     const f = uno<{ datos: string; borrado: number }>('select datos, borrado from filas where t = ? and id = ?', t, id)
@@ -139,6 +143,7 @@ export function abrirLocal(archivo: string) {
     const s = uno<{ usuario_id: string }>('select usuario_id from sesiones where token = ? and equipo_id = ? and vence > ?', huella(token), equipo.id, Date.now())
     return s && usuario(s.usuario_id)?.activo ? s.usuario_id : undefined
   }
+  const anotarPin = (equipo: Equipo, id: string, error: string) => anotar(error.startsWith('Demasiados') ? 'pin_bloqueado' : 'pin_rechazado', equipo.id, usuario(id) ? id : null)
   const conocer = (equipo: Equipo, id: string) => hacer('insert or ignore into conocidos values (?, ?)', equipo.id, id)
   const esConocido = (equipo: Equipo, id: string) => !!uno('select 1 from conocidos where equipo_id = ? and usuario_id = ?', equipo.id, id)
   /** Exige sesión y permiso para gestionar equipos y personas. */
@@ -153,21 +158,16 @@ export function abrirLocal(archivo: string) {
     const yo = m.usuarioId
     // Quien firma tuvo que escribir su PIN en este equipo alguna vez: un equipo no puede actuar a nombre de otra persona.
     if (!esConocido(equipo, yo)) throw new Rechazo('Quien hizo el cambio nunca ha entrado con su PIN en este equipo.')
+    validarForma(m)
+    const alCerrar = revisar(m, {
+      yo, leer, puede: (...p) => p.some((x) => autorizado(yo, x)),
+      editaPlano: () => lista<Autorizacion>('autorizaciones').some((a) => a.permiso === 'aut_editar_plano' && a.solicitaId === yo && a.resultado === 'aprobada' && a.usada && Date.now() - Date.parse(a.fecha) < DIA),
+    })
     const conPago = m.cambios.some((c) => c.t === 'cuentas' && c.op === 'alta' && c.ruta?.[0] === 'pagos')
     for (const c of m.cambios) {
       const ruta = c.ruta ?? []
       const campo = typeof ruta[0] === 'string' ? ruta[0] : undefined
       const entera = !ruta.length
-      if (!COMPARTIDAS.has(c.t) || typeof c.id !== 'string' || !c.id || !['alta', 'baja', 'poner', 'quitar', 'sumar'].includes(c.op) || !rutaValida(ruta)
-        || (entera ? c.op !== 'alta' && c.op !== 'baja' : !campo) || (entera && c.op === 'alta' && !esObjeto(c.v)) || (c.op === 'sumar' && !Number.isFinite(c.v)))
-        throw new Rechazo('El cambio no es válido.')
-      const alguno = (...p: Permiso[]) => p.some((x) => autorizado(yo, x))
-      if ((['config', 'estaciones'].includes(c.t) && !alguno('configurar'))
-        || (['categorias', 'productos'].includes(c.t) && !alguno('carta', 'configurar'))
-        || (c.t === 'promociones' && !alguno('promos', 'carta', 'configurar'))
-        || (c.t === 'insumos' && c.op !== 'sumar' && !alguno('inventario', 'configurar'))
-        || (c.t === 'autorizaciones' && campo === 'revisadaPor' && !alguno('auditoria')))
-        throw new Rechazo('Quien hizo el cambio no tiene permiso para eso.')
       if (c.t === 'autorizaciones' && (c.op === 'baja' || (!entera && campo !== 'usada' && campo !== 'revisadaPor')))
         throw new Rechazo('Una autorización no se puede modificar.')
 
@@ -175,7 +175,7 @@ export function abrirLocal(archivo: string) {
       if (entera && c.op === 'alta') {
         if (f) continue
         const v: Objeto = { ...(c.v as Objeto), id: c.id }
-        if (c.t === 'autorizaciones') revisarAutorizacion(equipo, v as Autorizacion)
+        if (c.t === 'autorizaciones') revisarAutorizacion(equipo, v as Autorizacion, yo)
         if (c.t === 'cuentas') v.folio = numeroLibre('cuentas', 'folio', v.folio)
         if (c.t === 'comandas') {
           v.numero = numeroLibre('comandas', 'numero', v.numero)
@@ -212,9 +212,11 @@ export function abrirLocal(archivo: string) {
         && (f.datos.items as { id: string; estado: string }[]).find((i) => i.id === (ruta[1] as { id: string }).id)?.estado === 'anulado') continue
       escribir(c.t, c.id, aplicarEn(f.datos, ruta, c) as Objeto)
     }
+    alCerrar()
   }
   /** Las aprobadas por el servidor ya están guardadas: las que llegan por aquí se hicieron sin conexión y quedan por revisar. */
-  function revisarAutorizacion(equipo: Equipo, a: Autorizacion): void {
+  function revisarAutorizacion(equipo: Equipo, a: Autorizacion, yo: string): void {
+    if (a.solicitaId !== yo || a.usada || !['aprobada', 'rechazada'].includes(a.resultado)) throw new Rechazo('Esa aprobación no es válida.')
     if (a.resultado === 'aprobada' && (!esConocido(equipo, a.apruebaId) || !String(a.permiso).startsWith('aut_') || !autorizado(a.apruebaId, a.permiso)))
       throw new Rechazo('Esa aprobación no es válida.')
     delete a.revisadaPor
@@ -248,6 +250,7 @@ export function abrirLocal(archivo: string) {
     }
   }
 
+  podarRegistro()
   const api = {
     // ---------- Equipos ----------
     /** Código para aprobar un equipo. Se guarda solo su huella, sirve una vez y vence. */
@@ -281,10 +284,15 @@ export function abrirLocal(archivo: string) {
       if (!llave) return
       const e = uno<{ id: string; nombre: string; visto: number; anulado: number | null }>('select id, nombre, visto, anulado from equipos where llave = ?', huella(llave))
       if (!e) return
-      if (e.anulado) return 'anulado'
+      if (e.anulado) {
+        // Uno por hora basta para saber que alguien sigue intentando.
+        if (Date.now() - e.visto > 3600_000) { hacer('update equipos set visto = ? where id = ?', Date.now(), e.id); anotar('equipo_anulado_intento', e.id) }
+        return 'anulado'
+      }
       if (Date.now() - e.visto > 60_000) hacer('update equipos set visto = ? where id = ?', Date.now(), e.id)
       return { id: e.id, nombre: e.nombre }
     },
+    hayCodigos: () => !!uno('select 1 from codigos where vence > ?', Date.now()),
     hayEquipos: () => !!uno('select 1 from equipos where anulado is null'),
     estado: () => ({ local: ajuste('local')!, listo: !!uno(`select 1 from filas where t = 'usuarios'`) }),
     rev,
@@ -301,6 +309,18 @@ export function abrirLocal(archivo: string) {
         anotar('equipo_anulado', p.p_id, yo)
         return { ok: true }
       })
+    }),
+
+    registro_listar: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, () => ({
+      visto: Number(ajuste('registro_visto') ?? 0),
+      registro: todos<{ id: number; fecha: number; tipo: string; equipo: string | null; usuario_id: string | null; detalle: string; alerta: number }>(`
+        select r.id, r.fecha, r.tipo, e.nombre equipo, r.usuario_id, r.detalle, r.tipo in ${SOSPECHOSOS} alerta
+        from registro r left join equipos e on e.id = r.equipo_id where ? = 0 or r.tipo in ${SOSPECHOSOS} order by r.id desc limit 200`, p.p_solo_alertas === true ? 1 : 0),
+    })),
+    registro_visto: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, (): { ok: true } => {
+      const id = Number.isSafeInteger(p.p_id) ? (p.p_id as number) : 0
+      if (id > Number(ajuste('registro_visto') ?? 0)) fijar('registro_visto', String(id))
+      return { ok: true }
     }),
 
     // ---------- Personas ----------
@@ -335,7 +355,7 @@ export function abrirLocal(archivo: string) {
     iniciar_turno: (equipo: Equipo, p: Objeto): { token: string; turno: Turno } | Falla => juntos(() => {
       const id = texto(p.p_usuario, 20)
       const problema = probarPin(id, p.p_pin)
-      if (problema) { anotar('pin_rechazado', equipo.id, id); return { error: problema } }
+      if (problema) { anotarPin(equipo, id, problema); return { error: problema } }
       hacer('delete from sesiones where vence < ?', Date.now())
       const token = randomBytes(32).toString('base64url')
       hacer('insert into sesiones values (?, ?, ?, ?)', huella(token), id, equipo.id, Date.now() + SESION_MS)
@@ -358,7 +378,8 @@ export function abrirLocal(archivo: string) {
       const [apruebaId, permiso] = [texto(p.p_aprueba, 20), texto(p.p_permiso, 40) as PermisoAutorizacion]
       if (!permiso.startsWith('aut_') || !autorizado(apruebaId, permiso)) return { error: 'Esa persona no puede aprobar esta acción.' }
       const error = probarPin(apruebaId, p.p_pin)
-      if (!error) conocer(equipo, apruebaId)
+      if (error) anotarPin(equipo, apruebaId, error)
+      else conocer(equipo, apruebaId)
       const autorizacion: Autorizacion = {
         id: randomUUID(), fecha: iso(), permiso, detalle: texto(p.p_detalle, 300), ...(Number.isFinite(p.p_monto) && { monto: p.p_monto as number }),
         solicitaId: yo, apruebaId, resultado: error ? 'rechazada' : 'aprobada', usada: false,
@@ -401,7 +422,7 @@ export function abrirLocal(archivo: string) {
 
     // ---------- Sincronización ----------
     /** Recibe lo pendiente de un equipo y le devuelve lo que cambió. Se puede repetir sin riesgo: cada movimiento se aplica una vez. */
-    sincronizar(equipo: Equipo, p: Objeto): Falla | { vistos: string[]; rechazos: { id: string; motivo: string }[]; filas: Fila[]; cursor: number; mas: boolean } {
+    sincronizar(equipo: Equipo, p: Objeto): Falla | { vistos: string[]; rechazos: { id: string; motivo: string }[]; filas: Fila[]; cursor: number; mas: boolean; alertas?: number } {
       const ms = p.p_movimientos as Movimiento[]
       const cursor = p.p_cursor as number
       if (!Array.isArray(ms) || ms.length > 300 || !Number.isSafeInteger(cursor) || cursor < 0
@@ -410,7 +431,7 @@ export function abrirLocal(archivo: string) {
       return juntos(() => {
         const yo = quien(equipo, p.p_token)
         const rechazos: { id: string; motivo: string }[] = []
-        const revisar = new Map<string, Fila>()
+        const deVuelta = new Map<string, Fila>()
         for (const m of ms) {
           const previo = uno<{ rechazo: string | null }>('select rechazo from movimientos where id = ?', m.id)
           let motivo = previo?.rechazo ?? undefined
@@ -425,16 +446,17 @@ export function abrirLocal(archivo: string) {
             hacer('insert into movimientos values (?, ?, ?, ?, ?, ?, ?)', m.id, m.usuarioId, equipo.id, Date.now(), yo === m.usuarioId ? 1 : 0, motivo ?? null, motivo ? JSON.stringify(m.cambios) : null)
           }
           if (!motivo) continue
+          if (!previo && /permiso|aprobación|nunca ha entrado|no se puede|no es válido/.test(motivo)) anotar('cambio_rechazado', equipo.id, usuario(m.usuarioId) ? m.usuarioId : null, motivo)
           rechazos.push({ id: m.id, motivo })
           // De lo rechazado se devuelve cómo está de verdad, para que el equipo deshaga su versión.
           for (const { t, id } of m.cambios) {
             if (!COMPARTIDAS.has(t) || typeof id !== 'string') continue
             const f = leer(t, id)
-            revisar.set(`${t} ${id}`, f && !f.borrado ? { t, id, datos: f.datos } : { t, id, borrado: true })
+            deVuelta.set(`${t} ${id}`, f && !f.borrado ? { t, id, datos: f.datos } : { t, id, borrado: true })
           }
         }
         const n = novedades(cursor)
-        return { vistos: ms.map((m) => m.id), rechazos, filas: [...n.filas, ...revisar.values()], cursor: n.cursor, mas: n.mas }
+        return { vistos: ms.map((m) => m.id), rechazos, ...(yo && autorizado(yo, 'equipo') && { alertas: alertas() }), filas: [...n.filas, ...deVuelta.values()], cursor: n.cursor, mas: n.mas }
       })
     },
     cerrar: () => db.close(),
@@ -455,6 +477,18 @@ export function abrirLocal(archivo: string) {
 }
 
 const esObjeto = (x: unknown): x is Objeto => typeof x === 'object' && x !== null && !Array.isArray(x)
+function validarForma(m: Movimiento): void {
+  for (const c of m.cambios) {
+    const ruta = c.ruta ?? []
+    const entera = Array.isArray(ruta) && !ruta.length
+    if (!COMPARTIDAS.has(c.t) || typeof c.id !== 'string' || !c.id || !['alta', 'baja', 'poner', 'quitar', 'sumar'].includes(c.op) || !rutaValida(ruta)
+      || (entera ? c.op !== 'alta' && c.op !== 'baja' : typeof ruta[0] !== 'string') || (entera && c.op === 'alta' && !esObjeto(c.v)) || (c.op === 'sumar' && !Number.isFinite(c.v)))
+      throw new Rechazo('El cambio no es válido.')
+    // «lineas», «pagos» e «items» solo se tocan de a uno: reemplazar la lista completa saltaría las reglas.
+    if (!entera && ['lineas', 'pagos', 'items', 'movimientos'].includes(ruta[0] as string) && (typeof ruta[1] !== 'object' || (c.op === 'alta' && ruta.length === 2 && (!esObjeto(c.v) || c.v.id !== ruta[1].id))))
+      throw new Rechazo('El cambio no es válido.')
+  }
+}
 const PROHIBIDAS = ['__proto__', 'constructor', 'prototype']
 const rutaValida = (r: unknown): boolean =>
   Array.isArray(r) && r.length <= 8 && r.every((x) => (typeof x === 'string' ? !!x && !PROHIBIDAS.includes(x) : esObjeto(x) && typeof x.id === 'string'))
@@ -462,5 +496,5 @@ const rutaValida = (r: unknown): boolean =>
 /** Lo único que un equipo puede pedir. */
 export const FUNCIONES = [
   'crear_local', 'leer_equipo', 'iniciar_turno', 'cerrar_sesion', 'autorizar_accion', 'guardar_usuario', 'guardar_perfil', 'sincronizar',
-  'equipos_listar', 'equipos_codigo', 'equipos_anular',
+  'registro_listar', 'registro_visto', 'equipos_listar', 'equipos_codigo', 'equipos_anular',
 ] as const

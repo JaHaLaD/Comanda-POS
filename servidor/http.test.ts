@@ -1,27 +1,45 @@
 // @vitest-environment node
 /** Intentos de entrar desde el mismo wifi, contra el servidor de verdad. */
 import { mkdtempSync, writeFileSync } from 'node:fs'
-import { request } from 'node:http'
+import { request, type IncomingMessage } from 'node:http'
+import { request as cifrada } from 'node:https'
 import type { AddressInfo } from 'node:net'
+import { connect } from 'node:tls'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { abrirCertificados, type Certificados } from './certificados'
 import { crearServidor } from './http'
 import { abrirLocal, type Local } from './nucleo'
 
-let local: Local, s: ReturnType<typeof crearServidor>, U: string
+let local: Local, s: ReturnType<typeof crearServidor>, U: string, H: string, c: Certificados, ca: string
+beforeAll(async () => {
+  c = await abrirCertificados(mkdtempSync(join(tmpdir(), 'comanda-')), () => ['192.168.1.20'])
+  ca = `-----BEGIN CERTIFICATE-----\n${c.autoridad.toString('base64')}\n-----END CERTIFICATE-----\n`
+})
 beforeEach(async () => {
   const d = mkdtempSync(join(tmpdir(), 'comanda-'))
   writeFileSync(join(d, 'index.html'), 'app')
   local = abrirLocal(':memory:')
-  s = crearServidor(local, d)
-  await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok))
-  U = `http://127.0.0.1:${(s.address() as AddressInfo).port}`
+  s = crearServidor(local, d, c)
+  await Promise.all([s.http, s.https].map((x) => new Promise<void>((ok) => x.listen(0, '127.0.0.1', ok))))
+  U = `https://127.0.0.1:${(s.https.address() as AddressInfo).port}`
+  H = `http://127.0.0.1:${(s.http.address() as AddressInfo).port}`
 })
 afterEach(async () => { vi.useRealTimers(); await s.cerrarTodo(); local.cerrar() })
 
-const post = (ruta: string, datos: unknown, h: Record<string, string> = {}) =>
-  fetch(U + ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: U, ...h }, body: typeof datos === 'string' ? datos : JSON.stringify(datos) })
+/** Como fetch, pero confiando solo en la autoridad del local. */
+const pedir = (url: string, o: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
+  new Promise<{ status: number; headers: { get: (k: string) => string | null }; text: () => Promise<string>; json: () => Promise<any>; flujo: IncomingMessage }>((ok, mal) => {
+    const q = (url.startsWith('https') ? cifrada : request)(url, { method: o.method, headers: o.headers, ca, agent: false } as object, (r: IncomingMessage) => {
+      const todo = async () => { let t = ''; for await (const x of r) t += x; return t }
+      ok({ status: r.statusCode!, headers: { get: (k) => (Array.isArray(r.headers[k]) ? r.headers[k][0] : (r.headers[k] as string)) ?? null }, text: todo, json: async () => JSON.parse(await todo()), flujo: r })
+    })
+    q.on('error', mal)
+    q.end(o.body)
+  })
+const post = (ruta: string, datos: unknown, h: Record<string, string> = {}, base = U) =>
+  pedir(base + ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, ...h }, body: typeof datos === 'string' ? datos : JSON.stringify(datos) })
 const aprobar = async (nombre = 'Caja') => {
   const r = await post('/api/aprobar', { codigo: local.nuevoCodigo().codigo, nombre })
   return r.headers.get('set-cookie')!.split(';')[0]
@@ -35,10 +53,10 @@ const entrar = async (Cookie: string, p_pin = '739182', p_usuario = '#01') => (a
 
 it('un equipo sin aprobar no ve nada del local', async () => {
   await crear(await aprobar())
-  expect(await (await fetch(`${U}/api/estado`)).json()).toEqual({ aprobado: false, anulado: false })
-  expect((await fetch(`${U}/api/vivo`)).status).toBe(401)
+  expect(await (await pedir(`${U}/api/estado`)).json()).toEqual({ aprobado: false, anulado: false })
+  expect((await pedir(`${U}/api/vivo`)).status).toBe(401)
   for (const f of ['leer_equipo', 'sincronizar', 'iniciar_turno', 'equipos_codigo', 'crear_local', 'cerrar', 'nuevoCodigo']) {
-    const r = await post(`/api/${f}`, { p_usuario: '#01', p_pin: '739182' }, { Cookie: `comanda_equipo=${'a'.repeat(43)}` })
+    const r = await post(`/api/${f}`, { p_usuario: '#01', p_pin: '739182' }, { Cookie: `__Host-comanda_equipo=${'a'.repeat(43)}` })
     expect(r.status).toBe(401)
     expect(await r.text()).not.toContain('Rosa')
   }
@@ -59,15 +77,15 @@ it('el código sirve una vez, vence, y adivinarlo se frena', async () => {
 
 it('la llave va en una cookie que la página no puede leer', async () => {
   const r = await post('/api/aprobar', { codigo: local.nuevoCodigo().codigo, nombre: 'x' })
-  expect(r.headers.get('set-cookie')).toMatch(/HttpOnly; SameSite=Strict/)
+  expect(r.headers.get('set-cookie')).toMatch(/^__Host-comanda_equipo=.*Path=\/; HttpOnly; SameSite=Strict;.*; Secure$/)
   expect(JSON.stringify(await r.json())).toBe('{"ok":true}')
 })
 
 it('rechaza órdenes de otra página, dominios ajenos y rutas fuera de la app', async () => {
   const Cookie = await aprobar()
-  expect((await post('/api/leer_equipo', {}, { Cookie, Origin: 'http://malo.cl' })).status).toBe(403)
+  expect((await post('/api/leer_equipo', {}, { Cookie, Origin: 'https://malo.cl' })).status).toBe(403)
   expect((await post('/api/leer_equipo', {}, { Cookie, 'Content-Type': 'text/plain' })).status).toBe(403)
-  const crudo = (path: string, host: string) => new Promise<number>((ok) => request(U, { path, headers: { host } }, (r) => { r.resume(); ok(r.statusCode!) }).end())
+  const crudo = (path: string, host: string) => new Promise<number>((ok) => cifrada(U, { path, headers: { host }, ca, agent: false, checkServerIdentity: () => undefined }, (r) => { r.resume(); ok(r.statusCode!) }).end())
   expect(await crudo('/', 'malo.cl')).toBe(421)
   expect(await crudo('/', new URL(U).host)).toBe(200)
   for (const p of ['/../nucleo.ts', '/..%2f..%2fetc%2fpasswd', '/%2e%2e/comanda.db', '/x%00.html', '/%']) expect(await crudo(p, new URL(U).host)).toBeGreaterThanOrEqual(400)
@@ -104,13 +122,62 @@ it('quitar un equipo lo corta de inmediato, también en vivo', async () => {
   const [a, b] = [await aprobar('A'), await aprobar('B')]
   await crear(a)
   const { token: p_token } = await entrar(a)
-  const vivo = await fetch(`${U}/api/vivo`, { headers: { Cookie: b } })
-  const lector = vivo.body!.getReader()
-  await lector.read()
+  const vivo = await pedir(`${U}/api/vivo`, { headers: { Cookie: b } })
+  const fin = new Promise((ok) => vivo.flujo.on('end', ok))
+  vivo.flujo.resume()
   const { equipos } = await (await post('/api/equipos_listar', { p_token }, { Cookie: a })).json()
   const p_id = equipos.find((e: { nombre: string }) => e.nombre === 'B').id
   expect(await (await post('/api/equipos_anular', { p_token, p_id }, { Cookie: a })).json()).toEqual({ ok: true })
-  while (!(await lector.read()).done);
+  await fin
   expect((await post('/api/leer_equipo', {}, { Cookie: b })).status).toBe(401)
-  expect(await (await fetch(`${U}/api/estado`, { headers: { Cookie: b } })).json()).toEqual({ aprobado: false, anulado: true })
+  expect(await (await pedir(`${U}/api/estado`, { headers: { Cookie: b } })).json()).toEqual({ aprobado: false, anulado: true })
+})
+
+it('la llave de la conexión cifrada no sirve sin cifrar', async () => {
+  const cookie = await aprobar()
+  const valor = cookie.split('=')[1]
+  expect((await post('/api/leer_equipo', {}, { Cookie: cookie }, H)).status).toBe(401)
+  // Tampoco al revés: una página sin cifrar no puede plantar su propia llave.
+  expect((await post('/api/leer_equipo', {}, { Cookie: `comanda_equipo=${valor}` })).status).toBe(401)
+})
+
+it('sin cifrar, otro equipo solo recibe el certificado y solo mientras se autoriza a alguien', async () => {
+  // Se simula otro equipo: la conexión llega desde una dirección de la red.
+  s.http.prependListener('connection', (x) => { Object.defineProperty(x, 'remoteAddress', { value: '192.168.1.66' }) })
+  expect(await (await pedir(`${H}/`)).text()).toContain('Pide que te autoricen')
+  expect((await pedir(`${H}/comanda.crt`)).status).toBe(404)
+  local.nuevoCodigo()
+  const p = await (await pedir(`${H}/`)).text()
+  expect(p).toContain('Descargar certificado')
+  expect(p).toContain(c.huella)
+  expect((await pedir(`${H}/comanda.crt`)).headers.get('content-type')).toBe('application/x-x509-ca-cert')
+  for (const r of ['/api/estado', '/index.html', '/assets/x.js']) expect((await pedir(H + r)).status).toBe(404)
+  expect((await post('/api/aprobar', { codigo: local.nuevoCodigo().codigo, nombre: 'x' }, {}, H)).status).toBe(403)
+})
+
+it('quien no tiene el certificado del local lo nota, y no se aceptan cifrados viejos', async () => {
+  const puerto = (s.https.address() as AddressInfo).port
+  const probar = (o: object) => new Promise<string>((ok) => { const x = connect({ port: puerto, host: '127.0.0.1', ...o }, () => { ok('entra'); x.destroy() }); x.on('error', (e: NodeJS.ErrnoException) => ok(e.code ?? 'error')) })
+  expect(await probar({ ca })).toBe('entra')
+  expect(await probar({})).not.toBe('entra')
+  expect(await probar({ ca, minVersion: 'TLSv1', maxVersion: 'TLSv1.1' })).not.toBe('entra')
+  const otro = await abrirCertificados(mkdtempSync(join(tmpdir(), 'comanda-')))
+  expect(otro.huella).not.toBe(c.huella)
+})
+
+it('el registro muestra los intentos solo a quien administra, y avisa una vez', async () => {
+  const a = await aprobar()
+  await crear(a)
+  await post('/api/aprobar', { codigo: 'AAAABBBB', nombre: 'Intruso' })
+  for (let i = 0; i < 5; i++) await entrar(a, '000000')
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 31_000 })
+  const { token: p_token } = await entrar(a)
+  const sinc = async () => (await post('/api/sincronizar', { p_movimientos: [], p_cursor: 0, p_token }, { Cookie: a })).json()
+  expect((await sinc()).alertas).toBe(2)
+  const { registro } = await (await post('/api/registro_listar', { p_token }, { Cookie: a })).json()
+  expect(registro.map((x: { tipo: string }) => x.tipo)).toEqual(expect.arrayContaining(['codigo_rechazado', 'pin_bloqueado', 'pin_rechazado', 'ingreso', 'local_creado', 'equipo_aprobado']))
+  expect(JSON.stringify(registro)).not.toMatch(/000000|739182/)
+  await post('/api/registro_visto', { p_token, p_id: registro[0].id }, { Cookie: a })
+  expect((await sinc()).alertas).toBe(0)
+  expect((await (await post('/api/registro_listar', { p_token: 'x' }, { Cookie: a })).json()).codigo).toBe('sesion')
 })

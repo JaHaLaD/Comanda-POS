@@ -2,12 +2,13 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { create } from 'zustand'
 import { describir, type Fila, type Movimiento } from '../domain/movimientos'
 import { useStore } from '../store'
+import { plural } from '../lib/formato'
 import { leerToken, vinculado } from '../store/almacen'
 import type { Fallo } from '../store/base'
 import { avisar } from '../ui/avisos'
 import { conLimite, llamar, nube, SIN_RED } from './cliente'
 import { refrescarEquipo } from './equipo'
-import { revisarPuerta } from './local'
+import { revisarPuerta, usePuerta } from './local'
 import { conRed, LOCAL, SIN_SERVIDOR } from './modo'
 
 /** Envía lo pendiente en orden y trae lo de los demás. Repetir un envío no duplica nada: el servidor reconoce cada movimiento. */
@@ -24,7 +25,7 @@ const S = () => useStore.getState()
 /** Estado de la conexión, solo para mostrar. */
 export const useConexion = create<{ red: boolean; error?: string }>(() => ({ red: true }))
 
-interface Respuesta { vistos: string[]; rechazos: { id: string; motivo: string }[]; filas: Fila[]; cursor: number; mas: boolean }
+interface Respuesta { vistos: string[]; rechazos: { id: string; motivo: string }[]; filas: Fila[]; cursor: number; mas: boolean; alertas?: number }
 
 export function loteDe(cola: Movimiento[]): Movimiento[] {
   let letras = 0
@@ -98,6 +99,10 @@ async function vuelta(): Promise<void> {
     // Mientras viajaba la respuesta alguien pudo desvincular u otra pestaña recibir algo más nuevo.
     if (!vinculado() || !S().sinc.activa) return
     useConexion.setState({ red: true, error: undefined })
+    // Solo viene cuando quien está en la pantalla administra el equipo.
+    const alertas = r.alertas ?? 0
+    if (alertas > usePuerta.getState().alertas) avisar(`${plural(alertas, 'intento de acceso', 'intentos de acceso')} por revisar en Configuración → Registro de accesos`, 'error')
+    if (alertas !== usePuerta.getState().alertas) usePuerta.setState({ alertas })
     if (S().sinc.cursor === desde) {
       const mios = S().sinc.cola.filter((m) => r.rechazos.some((x) => x.id === m.id))
       S().sincRecibir(r.filas, r.vistos, r.cursor, mios.map((m) => ({

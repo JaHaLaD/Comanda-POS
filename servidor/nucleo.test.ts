@@ -1,6 +1,8 @@
 // @vitest-environment node
 /** Varios equipos reales (el store de la app) contra Comanda Servidor. Mismos casos que supabase/pruebas/sincronizar.test.ts. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { cargaInicial } from '../src/domain/movimientos'
+import { sinVentas } from '../src/store/sinc'
 import type { Datos } from '../src/domain/types'
 import { abrirLocal, type Equipo, type Local } from './nucleo'
 
@@ -75,9 +77,9 @@ describe('sincronizar con el servidor del local', () => {
     a = await equipo(EA)
     b = await equipo(EB)
     const { perfiles, usuarios } = a.getState()
-    expect(local.crear_local(EA, { p_perfiles: perfiles, p_usuarios: usuarios, p_admin: '#01', p_pin: '739182', p_cambios: [] })).toEqual({ ok: true })
+    expect(local.crear_local(EA, { p_perfiles: perfiles, p_usuarios: usuarios, p_admin: '#01', p_pin: '739182', p_cambios: cargaInicial({ ...a.getState(), ...sinVentas(a.getState()), turnos: [] }).flat() })).toEqual({ ok: true })
     for (const e of [EA, EB]) expect(local.iniciar_turno(e, { p_usuario: '#01', p_pin: '739182' })).toHaveProperty('token')
-    a.getState().sincActivar('subir_sin_ventas')
+    a.getState().sincActivar('bajar')
     sinc(a)
     b.getState().sincActivar('bajar')
     sinc(b)
@@ -239,13 +241,13 @@ describe('sincronizar con el servidor del local', () => {
     expect(local.guardar_usuario(EA, { p_token: token, p_usuario: u, p_pin: '482915' })).toEqual({ id: '#04' })
     const mov = (usuarioId: string, cambios: object[]) => enviar(EA, [{ id: Math.random().toString(), fecha: 'x', usuarioId, cambios }], 1e12).rechazos[0]?.motivo
     // Este equipo no puede firmar por alguien que nunca escribió su PIN en él.
-    expect(mov('#04', [{ t: 'zonas', id: 'q', op: 'alta', v: {} }])).toMatch(/nunca ha entrado/)
+    expect(mov('#04', [{ t: 'reservas', id: 'q', op: 'alta', v: {} }])).toMatch(/nunca ha entrado/)
     expect(local.iniciar_turno(EA, { p_usuario: '#04', p_pin: '482915' })).toHaveProperty('token')
     expect(mov('#04', [{ t: 'config', id: 'config', op: 'poner', ruta: ['propinaPct'], v: 0 }])).toMatch(/permiso/)
     expect(mov('#04', [{ t: 'productos', id: a.getState().productos[0].id, op: 'poner', ruta: ['precio'], v: 1 }])).toMatch(/permiso/)
     expect(mov('#04', [{ t: 'insumos', id: a.getState().insumos[0].id, op: 'baja' }])).toMatch(/permiso/)
     expect(mov('#01', [{ t: 'usuarios', id: '#04', op: 'poner', ruta: ['perfilId'], v: 'admin' }])).toMatch(/no es válido/)
-    expect(mov('#01', [{ t: 'zonas', id: 'q', op: 'poner', ruta: ['__proto__', 'x'], v: 1 }])).toMatch(/no es válido/)
+    expect(mov('#01', [{ t: 'reservas', id: 'q', op: 'poner', ruta: ['__proto__', 'x'], v: 1 }])).toMatch(/no es válido/)
     // Aprobar a nombre de alguien sin permiso, o que nunca estuvo en el equipo, no vale.
     const aut = (apruebaId: string) => ({ t: 'autorizaciones', id: `z${apruebaId}`, op: 'alta', v: { permiso: 'aut_anular', apruebaId, solicitaId: '#04', resultado: 'aprobada', usada: false, revisadaPor: '#01' } })
     expect(mov('#04', [aut('#04')])).toMatch(/no es válida/)
@@ -257,7 +259,55 @@ describe('sincronizar con el servidor del local', () => {
     expect(mov('#04', [{ t: 'autorizaciones', id: 'z#01', op: 'quitar', ruta: ['sinConexion'] }])).toMatch(/no se puede/)
     expect(mov('#04', [{ t: 'autorizaciones', id: 'z#01', op: 'baja' }])).toMatch(/no se puede/)
     // A medias, nunca: si una parte falla, la otra no queda.
-    expect(mov('#04', [{ t: 'zonas', id: 'q', op: 'alta', v: {} }, { t: 'config', id: 'config', op: 'quitar', ruta: ['tipo'] }])).toMatch(/permiso/)
+    expect(mov('#04', [{ t: 'reservas', id: 'q', op: 'alta', v: {} }, { t: 'config', id: 'config', op: 'quitar', ruta: ['tipo'] }])).toMatch(/permiso/)
     expect(enviar(EB, [], 0).filas.some((f) => f.id === 'q')).toBe(false)
+  })
+
+  it('un equipo aprobado pero alterado no puede robar', () => {
+    const { token } = local.iniciar_turno(EA, { p_usuario: '#01', p_pin: '739182' }) as { token: string }
+    local.guardar_usuario(EA, { p_token: token, p_usuario: a.getState().usuarios.find((x) => x.id === '#04')!, p_pin: '482915' })
+    local.iniciar_turno(EA, { p_usuario: '#04', p_pin: '482915' })
+    const mov = (usuarioId: string, ...cambios: object[]) => enviar(EA, [{ id: Math.random().toString(), fecha: 'x', usuarioId, cambios }], 1e12).rechazos[0]?.motivo
+    const id = abrir(a, 'm-1'); pedir(a, id); a.getState().enviarComanda(id); sinc(a)
+    const l = cuenta(a, id).lineas[0]
+    const caja = a.getState().cajas.find((c) => !c.cerradaEn)!.id
+    const c = (...ruta: unknown[]) => ({ t: 'cuentas', id, op: 'poner', ruta })
+    const linea = (campo: string, v: unknown) => ({ ...c('lineas', { id: l.id }, campo), v })
+    const pago = (x: object = {}) => ({ t: 'cuentas', id, op: 'alta', ruta: ['pagos', { id: 'p' }], v: { id: 'p', monto: 100, propina: 0, redondeo: 0, metodo: 'efectivo', usuarioId: '#04', cajaId: caja, cubre: {}, ...x } })
+    // Sin permiso de cobro, a nombre de otro, o por montos absurdos.
+    expect(mov('#04', pago())).toMatch(/permiso/)
+    expect(mov('#01', pago())).toMatch(/no es válido/)
+    expect(mov('#01', pago({ usuarioId: '#01', monto: -100 }))).toMatch(/no es válido/)
+    // Bajar la cuenta sin aprobación.
+    expect(mov('#04', linea('estado', 'anulada'))).toMatch(/aprobación/)
+    expect(mov('#04', linea('descuento', l.precioUnit))).toMatch(/aprobación/)
+    expect(mov('#04', linea('consumoPersonal', true))).toMatch(/aprobación/)
+    expect(mov('#04', linea('precioUnit', 1))).toMatch(/precio/)
+    expect(mov('#04', linea('estado', 'borrador'))).toBeDefined()
+    expect(mov('#04', linea('cantidad', 0))).toMatch(/ya había/)
+    expect(mov('#04', { t: 'cuentas', id, op: 'baja', ruta: ['lineas', { id: l.id }] })).toMatch(/ya había/)
+    expect(mov('#04', { ...c('lineas'), v: [] })).toMatch(/no es válido/)
+    expect(mov('#04', { t: 'cuentas', id, op: 'baja' })).toMatch(/no se pueden borrar/)
+    expect(mov('#04', { ...c('estado'), v: 'cerrada', n: 1 })).toMatch(/saldo/)
+    expect(mov('#04', { ...c('estado'), v: 'anulada', n: 1 })).toMatch(/no se puede anular/)
+    // Una aprobación sirve una vez, solo a quien la pidió y solo para lo que se pidió.
+    const { autorizacion } = local.autorizar_accion(EA, { p_token: token, p_aprueba: '#01', p_pin: '739182', p_permiso: 'aut_descuento', p_detalle: 'x' })
+    const uso = { t: 'autorizaciones', id: autorizacion!.id, op: 'poner', ruta: ['usada'], v: true }
+    expect(mov('#04', uso, linea('descuento', 100))).toMatch(/no es válida/)
+    expect(mov('#01', uso, linea('estado', 'anulada'))).toMatch(/aprobación/)
+    expect(mov('#01', uso, { ...linea('descuento', 100) })).toBeUndefined()
+    expect(mov('#01', uso, linea('descuento', 200))).toMatch(/ya se usó/)
+    // Caja, stock, plano y turnos ajenos.
+    expect(mov('#04', { t: 'cajas', id: caja, op: 'poner', ruta: ['inicial'], v: 0 })).toMatch(/permiso/)
+    expect(mov('#01', { t: 'cajas', id: caja, op: 'poner', ruta: ['inicial'], v: 0 })).toMatch(/no se puede/)
+    expect(mov('#01', { t: 'cajas', id: caja, op: 'alta', ruta: ['movimientos', { id: 'r' }], v: { id: 'r', tipo: 'retiro', monto: 5000, usuarioId: '#01' } })).toMatch(/aprobación/)
+    expect(mov('#04', { t: 'insumos', id: a.getState().insumos[0].id, op: 'sumar', ruta: ['stock', 'central'], v: 5 })).toMatch(/permiso/)
+    expect(mov('#04', { t: 'mesas', id: 'm-1', op: 'baja' })).toMatch(/plano/)
+    expect(mov('#04', { t: 'turnos', id: 't', op: 'alta', v: { usuarioId: '#01' } })).toMatch(/permiso/)
+    // Todo quedó en el registro, y nada cambió salvo el descuento aprobado.
+    const r = local.registro_listar(EA, { p_token: token, p_solo_alertas: true })
+    expect('registro' in r && r.registro.filter((x) => x.tipo === 'cambio_rechazado').length).toBeGreaterThan(10)
+    sinc(b)
+    expect(cuenta(b, id)).toMatchObject({ estado: 'abierta', pagos: [], lineas: [{ estado: 'comandada', cantidad: 1, descuento: 100, precioUnit: l.precioUnit }] })
   })
 })

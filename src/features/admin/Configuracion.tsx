@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Package, Printer, Receipt, RotateCcw, Server, Store, Trash2, Upload, Waypoints, type LucideIcon,
+  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Package, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
@@ -9,6 +9,9 @@ import { soloDatos, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
 import { LOCAL } from '../../nube/modo'
 import { vinculado } from '../../store/almacen'
+import { usePuerta } from '../../nube/local'
+import { plural } from '../../lib/formato'
+import { Accesos } from './Accesos'
 import { Nube } from './Nube'
 import { guardarImprimeAlEnviar, imprimeAlEnviar } from '../produccion/Comandas'
 import { ir, useRuta } from '../../ui/hooks'
@@ -31,7 +34,7 @@ const CANALES: { id: Canal; nombre: string; detalle: string }[] = [
 
 const CORTO: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación' }
 
-type Seccion = 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'impresion' | 'respaldo'
+type Seccion = 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'accesos' | 'impresion' | 'respaldo'
 const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono: LucideIcon }[] }[] = [
   { nombre: 'Mi local', secciones: [
     { id: 'establecimiento', nombre: 'Establecimiento', Icono: Store },
@@ -46,6 +49,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
   ] },
   { nombre: 'Este equipo', secciones: [
     LOCAL ? { id: 'nube', nombre: 'Servidor y equipos', Icono: Server } : { id: 'nube', nombre: 'Nube', Icono: Cloud },
+    ...(LOCAL ? [{ id: 'accesos' as const, nombre: 'Registro de accesos', Icono: ShieldAlert }] : []),
     { id: 'impresion', nombre: 'Impresión', Icono: Printer },
     { id: 'respaldo', nombre: 'Pruebas y respaldo', Icono: DatabaseBackup },
   ] },
@@ -59,6 +63,7 @@ export function Configuracion() {
   useEffect(() => { window.scrollTo(0, 0) }, [ruta])
   const s = useStore()
   const c = s.config
+  const alertas = usePuerta((p) => p.alertas)
   const [nueva, setNueva] = useState('')
   const [borrar, setBorrar] = useState<string | null>(null)
   const [imprime, setImprime] = useState(imprimeAlEnviar)
@@ -152,6 +157,7 @@ export function Configuracion() {
     nube: (
       <Nube />
     ),
+    accesos: <Accesos />,
     impresion: (
       <Panel titulo="Impresión" bajada="Solo afecta al celular, tablet o computador que estás usando.">
         <Interruptor titulo="Imprimir comandas al enviar" detalle="Al enviar un pedido o cobrar una venta rápida se abre la impresión de 80 mm, una hoja por estación. Actívalo solo donde haya impresora." activo={imprime} onCambio={(v) => { guardarImprimeAlEnviar(v); setImprime(v) }} />
@@ -185,6 +191,7 @@ export function Configuracion() {
     stock: `${c.bodega === 'unica' ? 'Bodega única' : 'Bodega por estación'} · ${c.stockCero === 'bloquear' ? 'bloquea sin stock' : 'solo advierte'}`,
     cobro: `Propina ${c.propinaPct}% · corte ${c.horaCorte}`,
     nube: !vinculado() ? 'Sin vincular' : !s.sinc.activa ? 'Vinculado, sin compartir datos' : s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
+    accesos: alertas ? `${plural(alertas, 'aviso', 'avisos')} por revisar` : 'Ingresos, equipos e intentos rechazados',
     impresion: imprime ? 'Imprime al enviar' : 'Impresión manual',
     respaldo: c.modoPruebas ? 'Modo de pruebas encendido' : 'Descargar o cargar datos',
   }

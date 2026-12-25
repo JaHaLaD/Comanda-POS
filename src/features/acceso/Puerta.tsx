@@ -67,7 +67,9 @@ function Formulario({ accion, enviar, children }: { accion: string; enviar: () =
 }
 
 function Codigo({ anulado }: { anulado?: boolean }) {
-  const [codigo, setCodigo] = useState('')
+  // El código QR trae el código después del «#»: esa parte nunca viaja por la red.
+  const [codigo, setCodigo] = useState(() => /^#\/autorizar\/([A-Z0-9-]{8,9})$/.exec(location.hash)?.[1] ?? '')
+  useEffect(() => { if (location.hash.startsWith('#/autorizar/')) history.replaceState(null, '', location.pathname) }, [])
   const [nombre, setNombre] = useState('')
   return (
     <>
