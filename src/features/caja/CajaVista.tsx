@@ -1,20 +1,20 @@
-import { ArrowDownToLine, ArrowUpFromLine, Lock, Printer } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, Lock, Printer } from 'lucide-react'
 import { useState } from 'react'
+import { alcanceDe, cobrosTardios, diferenciaDe, esCiego, NOMBRE_CANAL, NOMBRE_METODO, propinasDe, verDiferencia, verJornada } from '../../domain/cierre'
 import { destinoDe, saldos, sobrepagada } from '../../domain/cuenta'
 import { jornadaDe } from '../../domain/tiempo'
-import type { Canal, Cuenta, MetodoPago } from '../../domain/types'
+import type { Cuenta, MetodoPago } from '../../domain/types'
 import { clp, fechaHora, hora } from '../../lib/formato'
-import { nombreUsuario, useStore } from '../../store'
+import { nombreUsuario, usePuede, useStore } from '../../store'
 import { efectivoEsperado } from '../../store/admin'
 import { cajaAbierta } from '../../store/base'
 import { pedirAutorizacion } from '../../ui/autorizacion'
-import { avisar, resultado } from '../../ui/avisos'
+import { avisar, confirmar, resultado } from '../../ui/avisos'
 import { useAhora } from '../../ui/hooks'
 import { Boton, BotonIcono, Campo, CampoNumero, Modal, Pagina, Panel, Vacio } from '../../ui/kit'
 import { Comprobante } from '../cobro/Comprobante'
-import { NOMBRE_METODO } from '../cobro/Pagar'
+import { ReporteCierre } from './Cierre'
 
-const NOMBRE_CANAL: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitaciones' }
 const sumaPor = <K extends string>(xs: { k: K; n: number }[]) => {
   const m = new Map<K, number>()
   for (const { k, n } of xs) m.set(k, (m.get(k) ?? 0) + n)
@@ -26,6 +26,11 @@ export function CajaVista() {
   const jornada = jornadaDe(useAhora(), s.config.horaCorte)
   const caja = cajaAbierta(s)
   const [dialogo, setDialogo] = useState<'abrir' | 'retiro' | 'ingreso' | 'cerrar' | null>(null)
+  const puede = usePuede()
+  const [reporte, setReporte] = useState<string | null>(null)
+  // Mientras la caja está abierta, quien cuenta no debe saber cuánto tendría que haber.
+  const ciega = !!caja && esCiego(s)
+  const sinTotales = ciega && !puede('auditoria')
   const [papel, setPapel] = useState<{ cuenta: Cuenta; pagoId: string } | null>(null)
   const nombreDe = (c: Cuenta) => destinoDe(c, s.mesas.find((m) => m.id === c.mesaId)?.nombre)
 
@@ -34,11 +39,14 @@ export function CajaVista() {
   const propinas = pagos.reduce((a, x) => a + x.p.propina, 0)
   const porMetodo = sumaPor(pagos.map((x) => ({ k: x.p.metodo as MetodoPago, n: x.p.monto + x.p.propina + x.p.redondeo })))
   const porCanal = sumaPor(pagos.map((x) => ({ k: x.c.canal, n: x.p.monto })))
-  const porGarzon = sumaPor(pagos.map((x) => ({ k: x.c.garzonId, n: x.p.propina })))
+  const porGarzon = propinasDe(pagos, s.config.propinas)
   const cola = s.cuentas.filter((c) => c.boleta === 'pendiente_envio').length
   const cajasAbiertas = s.cajas.filter((c) => !c.cerradaEn).length
   const pagadasDeMas = s.cuentas.filter((c) => c.pagos.some((p) => p.jornada === jornada) && sobrepagada(c))
-  const anteriores = s.cajas.filter((c) => c.cerradaEn).slice(0, 5)
+  // Las cerradas antes de que existiera el reporte, o que esperan a que cierre otra caja.
+  const conReporte = new Set(s.cierres.flatMap((c) => c.arqueos.map((a) => a.id)))
+  const anteriores = s.cajas.filter((c) => c.cerradaEn && !conReporte.has(c.id)).slice(0, 5)
+  const cierre = s.cierres.find((c) => c.id === reporte)
 
   return (
     <Pagina
@@ -65,15 +73,15 @@ export function CajaVista() {
         </Panel>
       )}
       <div className="grid gap-3 sm:grid-cols-3">
-        <Dato nombre="Ventas de la jornada" valor={clp(ventas)} />
+        <Dato nombre="Ventas de la jornada" valor={sinTotales ? OCULTO : clp(ventas)} />
         <Dato nombre="Propinas de la jornada" valor={clp(propinas)} />
-        <Dato nombre="Efectivo en el cajón" valor={caja ? clp(efectivoEsperado(s, caja.id)) : '—'} />
+        <Dato nombre="Efectivo en el cajón" valor={!caja ? '—' : ciega ? OCULTO : clp(efectivoEsperado(s, caja.id))} />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
-        <Panel titulo="Por medio de pago" bajada="Incluye propinas"><Filas filas={porMetodo.map(([k, n]) => [NOMBRE_METODO[k], n])} /></Panel>
-        <Panel titulo="Por canal"><Filas filas={porCanal.map(([k, n]) => [NOMBRE_CANAL[k], n])} /></Panel>
+        <Panel titulo="Por medio de pago" bajada="Incluye propinas"><Filas filas={porMetodo.map(([k, n]) => [NOMBRE_METODO[k], ciega && k === 'efectivo' ? null : n])} /></Panel>
+        <Panel titulo="Por canal"><Filas filas={porCanal.map(([k, n]) => [NOMBRE_CANAL[k], sinTotales ? null : n])} /></Panel>
         <Panel titulo="Propinas" bajada={s.config.propinas === 'comun' ? 'Fondo común, en partes iguales entre quienes atendieron' : 'Individual por garzón'}>
-          <Filas filas={porGarzon.map(([k, n]) => [nombreUsuario(s, k), s.config.propinas === 'comun' ? Math.floor(propinas / porGarzon.length) : n])} />
+          <Filas filas={porGarzon.map((x) => [nombreUsuario(s, x.usuarioId), x.monto])} />
         </Panel>
       </div>
       <Panel titulo="Pagos de la jornada" bajada={cola ? `${cola} boleta(s) en cola, a la espera de conectar un proveedor SII` : undefined}>
@@ -103,8 +111,32 @@ export function CajaVista() {
           </ul>
         </Panel>
       )}
+      {s.cierres.length > 0 && (
+        <Panel titulo="Reportes de cierre" bajada="Quedan guardados como se emitieron. Toca uno para verlo o imprimirlo.">
+          <ul className="divide-y divide-linea">
+            {s.cierres.slice(0, 31).map((c, n) => {
+              const dif = diferenciaDe(c)
+              const viejo = c.alcance === 'jornada' && s.cierres.slice(0, n).some((x) => x.alcance === 'jornada' && x.jornada === c.jornada)
+              return (
+                <li key={c.id}>
+                  <button type="button" onClick={() => setReporte(c.id)} className="flex min-h-14 w-full items-center gap-3 py-2 text-left">
+                    <span className="min-w-0 flex-1">
+                      <strong className="block first-letter:uppercase">{verJornada(c.jornada)}</strong>
+                      <span className="block text-sm text-tinta2">{c.alcance === 'jornada' ? 'Jornada' : 'Caja'} · {fechaHora(c.fecha)} · {c.responsable}</span>
+                      {viejo && <span className="block text-sm font-semibold">Hay uno más reciente de esta jornada</span>}
+                      {cobrosTardios(c, s) > 0 && <span className="block text-sm font-semibold text-peligro">Llegaron cobros después del cierre</span>}
+                    </span>
+                    <span className="cifra shrink-0 text-right"><strong className="block">{clp(c.ventas)}</strong><span className={`text-sm ${dif ? 'font-bold text-peligro' : 'text-tinta2'}`}>{verDiferencia(dif)}</span></span>
+                    <ChevronRight className="shrink-0 text-tinta2" size={20} />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </Panel>
+      )}
       {anteriores.length > 0 && (
-        <Panel titulo="Cierres anteriores">
+        <Panel titulo="Cajas cerradas sin reporte" bajada={caja && alcanceDe(s) === 'jornada' ? 'El reporte de la jornada sale al cerrar la última caja.' : undefined}>
           <ul className="divide-y divide-linea">
             {anteriores.map((c) => {
               const dif = (c.contado ?? 0) - (c.esperado ?? 0)
@@ -118,7 +150,8 @@ export function CajaVista() {
           </ul>
         </Panel>
       )}
-      {dialogo && <DialogoCaja tipo={dialogo} onCerrar={() => setDialogo(null)} />}
+      {dialogo && <DialogoCaja tipo={dialogo} onCerrar={() => setDialogo(null)} onReporte={setReporte} />}
+      {cierre && <ReporteCierre cierre={cierre} onCerrar={() => setReporte(null)} />}
       {papel && <Comprobante cuenta={papel.cuenta} titulo={nombreDe(papel.cuenta)} pagoId={papel.pagoId} onCerrar={() => setPapel(null)} />}
     </Pagina>
   )
@@ -127,15 +160,16 @@ export function CajaVista() {
 const Dato = ({ nombre, valor }: { nombre: string; valor: string }) => (
   <div className="rounded-2xl bg-panel p-4"><p className="text-sm text-tinta2">{nombre}</p><p className="cifra text-3xl font-extrabold">{valor}</p></div>
 )
-const Filas = ({ filas }: { filas: [string, number][] }) =>
-  filas.length ? <dl className="cifra grid grid-cols-[1fr_auto] gap-y-2">{filas.map(([k, n]) => <div key={k} className="contents"><dt>{k}</dt><dd className="text-right font-bold">{clp(n)}</dd></div>)}</dl> : <p className="text-tinta2">Sin movimientos.</p>
+const OCULTO = 'Al cerrar'
+const Filas = ({ filas }: { filas: [string, number | null][] }) =>
+  filas.length ? <dl className="cifra grid grid-cols-[1fr_auto] gap-y-2">{filas.map(([k, n]) => <div key={k} className="contents"><dt>{k}</dt><dd className="text-right font-bold">{n === null ? OCULTO : clp(n)}</dd></div>)}</dl> : <p className="text-tinta2">Sin movimientos.</p>
 
 const TEXTOS = {
   abrir: ['Abrir caja', 'Efectivo inicial', 'Abrir caja'], retiro: ['Retiro de efectivo', 'Monto a retirar', 'Pedir autorización'],
   ingreso: ['Ingreso de efectivo', 'Monto que ingresa', 'Registrar ingreso'], cerrar: ['Cerrar caja', 'Efectivo contado', 'Cerrar caja'],
 } as const
 
-function DialogoCaja({ tipo, onCerrar }: { tipo: keyof typeof TEXTOS; onCerrar: () => void }) {
+function DialogoCaja({ tipo, onCerrar, onReporte }: { tipo: keyof typeof TEXTOS; onCerrar: () => void; onReporte: (id: string) => void }) {
   const s = useStore()
   const [monto, setMonto] = useState(0)
   const [motivo, setMotivo] = useState('')
@@ -145,7 +179,10 @@ function DialogoCaja({ tipo, onCerrar }: { tipo: keyof typeof TEXTOS; onCerrar: 
   const seguir = async () => {
     let e: string | undefined
     if (tipo === 'abrir') e = s.abrirCaja(monto)
-    else if (tipo === 'cerrar') e = s.cerrarCaja(monto)
+    else if (tipo === 'cerrar') {
+      if (!(await confirmar({ titulo: `¿Contaste ${clp(monto)}?`, detalle: 'Al cerrar se ve la diferencia y el monto ya no se puede corregir.', accion: 'Sí, cerrar caja' }))) return
+      e = s.cerrarCaja(monto)
+    }
     else if (tipo === 'ingreso') e = s.moverEfectivo('ingreso', monto, motivo)
     else {
       if (!monto || !motivo.trim()) return avisar('Indica el monto y el motivo.', 'error')
@@ -153,10 +190,14 @@ function DialogoCaja({ tipo, onCerrar }: { tipo: keyof typeof TEXTOS; onCerrar: 
       if (!id) return
       e = s.moverEfectivo('retiro', monto, motivo, id)
     }
-    if (resultado(e, { abrir: 'Caja abierta', cerrar: 'Caja cerrada', ingreso: 'Ingreso registrado', retiro: 'Retiro registrado' }[tipo])) onCerrar()
+    if (resultado(e, { abrir: 'Caja abierta', cerrar: 'Caja cerrada', ingreso: 'Ingreso registrado', retiro: 'Retiro registrado' }[tipo])) {
+      onCerrar()
+      const c = tipo === 'cerrar' && useStore.getState().cierres[0]
+      if (c && c.arqueos.some((a) => a.id === caja?.id)) onReporte(c.id)
+    }
   }
   return (
-    <Modal titulo={titulo} onCerrar={onCerrar} ancho="max-w-md" bajada={tipo === 'cerrar' && caja ? 'Cuenta el efectivo del cajón. La diferencia queda registrada al cerrar.' : undefined} pie={<Boton tam="lg" className="w-full" onClick={seguir}>{accion}</Boton>}>
+    <Modal titulo={titulo} onCerrar={onCerrar} ancho="max-w-md" bajada={tipo === 'cerrar' && caja ? esCiego(s) ? 'Cuenta todo el efectivo del cajón, con el inicial y las propinas en efectivo. Al cerrar verás si cuadra.' : `Debería haber ${clp(efectivoEsperado(s, caja.id))}. Cuenta todo el efectivo del cajón.` : undefined} pie={<Boton tam="lg" className="w-full" onClick={seguir}>{accion}</Boton>}>
       <div className="space-y-4">
         <CampoNumero etiqueta={etiqueta} valor={monto} onValor={setMonto} />
         {mueve && <Campo etiqueta="Motivo" value={motivo} maxLength={80} onChange={(e) => setMotivo(e.target.value)} placeholder={tipo === 'retiro' ? 'Ej. pago a proveedor de hielo' : 'Ej. sencillo para vuelto'} />}

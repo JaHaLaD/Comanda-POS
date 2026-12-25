@@ -5,15 +5,20 @@ import type { Datos, Perfil, Usuario } from './types'
 
 const LISTAS = [
   'usuarios', 'perfiles', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'movimientosStock', 'categorias', 'productos', 'promociones',
-  'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'compras',
+  'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'compras', 'cierres',
 ] as const satisfies (keyof Datos)[]
-const DE_VENTAS = ['turnos', 'autorizaciones', 'movimientosStock', 'compras', 'reservas', 'cuentas', 'comandas', 'cajas'] as const satisfies (keyof Datos)[]
+const DE_VENTAS = ['turnos', 'autorizaciones', 'movimientosStock', 'compras', 'reservas', 'cuentas', 'comandas', 'cajas', 'cierres'] as const satisfies (keyof Datos)[]
+
+/** Las listas que se agregaron después no vienen en los respaldos antiguos. */
+export function completar(d: Partial<Datos>): void {
+  d.compras ??= []
+  d.cierres ??= []
+}
 
 export function leerArchivo(texto: string): Datos | { error: string } {
   try {
     const d = JSON.parse(texto) as Datos
-    // Los respaldos anteriores a Compras no la traen.
-    if (d && typeof d === 'object') d.compras ??= []
+    if (d && typeof d === 'object') completar(d)
     const conId = (x: unknown) => typeof x === 'object' && x !== null && typeof (x as { id?: unknown }).id === 'string'
     if (typeof d?.config === 'object' && d.config && LISTAS.every((k) => Array.isArray(d[k]) && (d[k] as unknown[]).every(conId)) && d.perfiles.length && d.productos.length) return d
     return { error: 'Ese archivo no es un respaldo de Comanda. Descárgalo desde Configuración → Pruebas y respaldo.' }

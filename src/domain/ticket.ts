@@ -86,9 +86,9 @@ export function cortar(texto: string, ancho: number): string[] {
   return out
 }
 
-const conSangria = (texto: string, primera: string, resto = ' '.repeat(primera.length)) =>
+export const conSangria = (texto: string, primera: string, resto = ' '.repeat(primera.length)) =>
   cortar(texto, ANCHO - primera.length).map((l, i) => (i ? resto : primera) + l)
-const centrar = (t: string) => ' '.repeat(Math.max(0, Math.ceil((ANCHO - t.length) / 2))) + t
+export const centrar = (t: string) => ' '.repeat(Math.max(0, Math.ceil((ANCHO - t.length) / 2))) + t
 /** Dos datos en una línea; si no caben, uno bajo el otro. */
 const par = (a: string, b: string) =>
   a.length < COL_MITAD && COL_MITAD + 2 + b.length <= ANCHO ? [`${a.padEnd(COL_MITAD)}| ${b}`] : [...cortar(a, ANCHO), ...cortar(b, ANCHO)]

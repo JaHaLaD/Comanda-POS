@@ -23,7 +23,7 @@ const YA_ENVIADO = 'Otra persona ya había enviado, anulado o quitado ese produc
 const FIJOS = ['precioLista', 'precioUnit', 'nombre', 'productoId', 'mods', 'promo']
 const POR_TABLA: Partial<Record<string, Permiso[]>> = {
   config: ['configurar'], estaciones: ['configurar'], categorias: ['carta', 'configurar'], productos: ['carta', 'configurar'], promociones: ['promos', 'carta', 'configurar'],
-  reservas: ['reservas', 'mesas'], compras: ['inventario', 'configurar'], cajas: ['caja'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
+  reservas: ['reservas', 'mesas'], compras: ['inventario', 'configurar'], cajas: ['caja'], cierres: ['caja'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
   comandas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'produccion', 'configurar'],
 }
 
@@ -99,7 +99,13 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
     if ((c.t === 'mesas' && k !== 'unidaA' && k !== 'unionTemporal') || c.t === 'zonas') exigir(x.editaPlano(), 'Editar el plano necesita una aprobación.')
     if (c.t === 'turnos') exigir((entera && c.op === 'alta' ? (c.v as Objeto).usuarioId : x.leer(c.t, c.id)?.datos.usuarioId ?? x.yo) === x.yo && c.op !== 'baja')
     if (c.t === 'autorizaciones' && k === 'revisadaPor') exigir(x.puede('auditoria') && c.v === x.yo)
+    if (c.t === 'cierres') {
+      const v = c.v as Objeto
+      exigir(entera && c.op === 'alta' && !x.leer(c.t, c.id), 'Un reporte de cierre no se puede modificar.')
+      exigir(v.usuarioId === x.yo && Array.isArray(v.arqueos) && m.cambios.some((o) => o.t === 'cajas' && o.op === 'poner' && campo(o) === 'cerradaEn'), 'El reporte solo se crea al cerrar una caja.')
+    }
     if (c.t === 'cajas') {
+      if (['cerradaEn', 'cerradaPor', 'contado', 'esperado'].includes(k!)) exigir(!x.leer(c.t, c.id)?.datos.cerradaEn, 'Esa caja ya la habían cerrado.')
       exigir(c.op !== 'baja' && (entera || ['movimientos', 'cerradaEn', 'cerradaPor', 'contado', 'esperado'].includes(k!)), 'Una caja no se puede modificar así.')
       if (entera) exigir(!(c.v as Objeto).movimientos?.length, 'Una caja no se puede modificar así.')
       if (k === 'movimientos') {
@@ -153,6 +159,7 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
     const que = c.ruta![2] as string
     if (c.op === 'poner' && ['cantidad', 'descuento', 'descuentoPromo', 'descuentoCuenta', 'insumos'].includes(que) && enReparto(c.id, previaLinea)) continue
     exigir(que !== 'separadaDe', 'El cambio no es válido.')
+    if (que === 'costoUnit') exigir(!previaLinea || previaLinea.estado === 'borrador', YA_ENVIADO)
     exigir(!FIJOS.includes(que), 'El precio de un pedido no se puede cambiar.')
     if (['descuento', 'motivoDescuento', 'descuentoCuenta', 'motivoCuenta'].includes(que)) aprobado('El descuento necesita una aprobación.', 'aut_descuento', 'aut_anular')
     if (que === 'consumoPersonal') aprobado('El consumo de personal necesita una aprobación.', 'aut_consumo_personal')

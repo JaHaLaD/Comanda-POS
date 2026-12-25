@@ -17,7 +17,8 @@ import { imprimeAlEnviar } from '../produccion/impresion'
 import { Punto } from '../../ui/Tonos'
 import { Comprobante } from './Comprobante'
 import { ConsumoPersonal, DescuentoModal } from './Ajustes'
-import { NOMBRE_METODO, Pagar, type Cargo } from './Pagar'
+import { NOMBRE_METODO } from '../../domain/cierre'
+import { Pagar, type Cargo } from './Pagar'
 
 type Modo = 'junto' | 'personas' | 'iguales' | 'monto'
 

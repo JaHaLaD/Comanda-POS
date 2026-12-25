@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { redondeoEfectivo } from '../../domain/dinero'
+import { NOMBRE_METODO } from '../../domain/cierre'
 import type { MetodoPago } from '../../domain/types'
 import { clp } from '../../lib/formato'
 import { useStore } from '../../store'
@@ -7,9 +8,6 @@ import { avisar } from '../../ui/avisos'
 import { Boton, Campo, CampoNumero, Chip, Modal } from '../../ui/kit'
 
 export interface Cargo { titulo: string; monto: number; comensalIds?: string[]; partes?: number }
-export const NOMBRE_METODO: Record<MetodoPago, string> = {
-  efectivo: 'Efectivo', debito: 'Débito', credito: 'Crédito', transferencia: 'Transferencia', habitacion: 'A la habitación',
-}
 const BILLETES = [1000, 2000, 5000, 10000, 20000]
 
 export function Pagar({ cargo, onCerrar, onPagar }: {

@@ -1,11 +1,11 @@
 import { Printer } from 'lucide-react'
 import { Fragment } from 'react'
+import { NOMBRE_METODO } from '../../domain/cierre'
 import { cobrables, descuentosDeCuenta, desglose, totalCuenta } from '../../domain/cuenta'
 import type { Cuenta } from '../../domain/types'
 import { clp, fechaHora } from '../../lib/formato'
 import { nombreUsuario, useStore } from '../../store'
 import { Boton, Modal } from '../../ui/kit'
-import { NOMBRE_METODO } from './Pagar'
 
 /** Pre-cuenta (sin pagoId) o comprobante de un pago. */
 export function Comprobante({ cuenta, titulo, pagoId, onCerrar }: { cuenta: Cuenta; titulo: string; pagoId?: string; onCerrar: () => void }) {

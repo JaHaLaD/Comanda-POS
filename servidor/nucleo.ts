@@ -27,7 +27,7 @@ const COMPARTIDAS = new Set<string>(Object.values(TABLAS))
 const CON_ORDEN = new Set(['estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas'])
 
 /** Lo que se vende u ocurre en el día a día; el resto es la configuración del local. */
-const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras')"
+const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras', 'cierres')"
 
 const huella = (x: string) => createHash('sha256').update(x).digest('hex')
 const texto = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice(0, max) : '')
@@ -236,7 +236,7 @@ export function abrirLocal(archivo: string) {
     // Lo antiguo ya cerrado queda en el PC y no ocupa espacio en los equipos.
     const fs = todos<{ t: string; id: string; datos: string; borrado: number; rev: number; orden: number }>(`
       select t, id, datos, borrado, rev, orden from filas where rev > ? and (
-        t not in ('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras')
+        t not in ('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras', 'cierres')
         or cambiado > case when t in ('reservas', 'cuentas', 'comandas') then ? else ? end
         or (t = 'reservas' and json_extract(datos, '$.estado') = 'pendiente')
         or (t = 'cuentas' and json_extract(datos, '$.estado') in ('abierta', 'pidiendo_cuenta'))
@@ -638,7 +638,7 @@ export function abrirLocal(archivo: string) {
 
 /** Cuándo terminó algo que ya se cerró. Lo que sigue en curso cuenta como de ahora. */
 function fechaDe(t: string, v: Objeto): number {
-  const f = t === 'cuentas' || t === 'cajas' ? v.cerradaEn : t === 'comandas' ? v.creadaEn : t === 'turnos' ? v.fin : t === 'reservas' && v.estado !== 'pendiente' ? v.fechaHora : ['autorizaciones', 'movimientos_stock', 'compras'].includes(t) ? v.fecha : undefined
+  const f = t === 'cuentas' || t === 'cajas' ? v.cerradaEn : t === 'comandas' ? v.creadaEn : t === 'turnos' ? v.fin : t === 'reservas' && v.estado !== 'pendiente' ? v.fechaHora : ['autorizaciones', 'movimientos_stock', 'compras', 'cierres'].includes(t) ? v.fecha : undefined
   const n = Date.parse(f)
   return Number.isFinite(n) ? Math.min(n, Date.now()) : Date.now()
 }

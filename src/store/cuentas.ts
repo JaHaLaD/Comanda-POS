@@ -30,6 +30,7 @@ function enviarBorradores(s: Base, c: Cuenta): void {
     const prod = s.productos.find((p) => p.id === l.productoId)!
     l.insumos = consumoDe(prod, l.mods, l.cantidad, s.config.bodega)
     for (const k of l.insumos) moverStock(s, k.insumoId, k.bodegaId, -k.cantidad, `Comanda #${s.contadores.comanda}`)
+    if (l.insumos.length) l.costoUnit = l.insumos.reduce((a, k) => a + k.cantidad * (s.insumos.find((i) => i.id === k.insumoId)?.costo ?? 0), 0) / l.cantidad
     l.estado = 'comandada'
     l.enviadaEn = ahora
     const comensal = c.comensales.find((x) => x.id === l.comensalId)?.nombre ?? (c.canal === 'mesa' ? 'Compartido' : '')

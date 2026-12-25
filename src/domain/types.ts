@@ -27,6 +27,10 @@ export interface Config {
   toleranciaConteo?: number
   stockCriticoPct?: number
   diasVencimiento?: number
+  /** Un reporte por jornada (suma todas sus cajas) o uno por cada caja. Sin definir: jornada. */
+  cierre?: 'jornada' | 'caja'
+  /** Oculta el efectivo esperado hasta que se cuenta. Sin definir: sí. */
+  arqueoCiego?: boolean
   /** Permite cambiar de perfil desde el encabezado sin PIN. */
   modoPruebas: boolean
 }
@@ -286,6 +290,8 @@ export interface Linea {
   motivoAnulacion?: string
   insumos: ConsumoInsumo[]
   enviadaEn?: string
+  /** Lo que costaron los insumos de una unidad el día que se vendió. Sin receta no se conoce. */
+  costoUnit?: number
 }
 
 export type MetodoPago = 'efectivo' | 'debito' | 'credito' | 'transferencia' | 'habitacion'
@@ -407,6 +413,44 @@ export interface Caja {
   esperado?: number
 }
 
+export interface Arqueo {
+  /** El de la caja. */
+  id: string
+  abiertaEn: string
+  cerradaEn: string
+  cerradaPor: string
+  inicial: number
+  ventas: number
+  propinas: number
+  redondeo: number
+  ingresos: number
+  retiros: number
+  esperado: number
+  contado: number
+}
+interface PorReponer { nombre: string; agotado: boolean; stock: string; minimo: string; comprar: string }
+/** Reporte guardado al cerrar. Lleva los nombres escritos: no cambia aunque después cambien la carta o el equipo. */
+export interface Cierre {
+  id: string
+  fecha: string
+  jornada: string
+  alcance: 'jornada' | 'caja'
+  usuarioId: string
+  responsable: string
+  local: string
+  arqueos: Arqueo[]
+  ventas: number
+  propina: number
+  cuentas: number
+  medios: { metodo: MetodoPago; ventas: number; propinas: number; redondeo: number }[]
+  canales: { canal: Canal; monto: number }[]
+  propinas: { modo: 'comun' | 'individual'; personas: { nombre: string; monto: number }[] }
+  descuentos: number
+  anulados: { cantidad: number; monto: number }
+  productos: { categoria: string; cantidad: number; monto: number; items: { nombre: string; cantidad: number; monto: number }[] }[]
+  inventario: { insumos: number; bajos: PorReponer[]; criticos: PorReponer[]; porVencer: { nombre: string; cantidad: string; vence: string; dias: number }[] }
+}
+
 export interface MovimientoStock {
   id: string
   fecha: string
@@ -480,6 +524,7 @@ export interface Datos {
   cuentas: Cuenta[]
   comandas: Comanda[]
   cajas: Caja[]
+  cierres: Cierre[]
   contadores: { cuenta: number; comanda: number }
   vistaMesas: Record<string, 'cuadricula' | 'plano'>
 }

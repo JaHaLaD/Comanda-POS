@@ -36,7 +36,7 @@ export interface Fila {
 export const TABLAS = {
   config: 'config', turnos: 'turnos', autorizaciones: 'autorizaciones', estaciones: 'estaciones', insumos: 'insumos',
   movimientosStock: 'movimientos_stock', categorias: 'categorias', productos: 'productos', promociones: 'promociones', zonas: 'zonas',
-  compras: 'compras',
+  compras: 'compras', cierres: 'cierres',
   mesas: 'mesas', reservas: 'reservas', comandas: 'comandas', cuentas: 'cuentas', cajas: 'cajas',
 } as const satisfies Partial<Record<keyof Datos, string>>
 type Clave = keyof typeof TABLAS
@@ -143,7 +143,7 @@ export function aplicarEn(d: unknown, ruta: Paso[], c: Pick<Cambio, 'op' | 'v' |
 
 /** Las listas con fecha se ordenan igual en todos los equipos; las demás usan el lugar que dio el servidor. */
 const POR_FECHA: Partial<Record<Clave, [string, 1 | -1]>> = {
-  cuentas: ['abiertaEn', 1], comandas: ['creadaEn', 1], cajas: ['abiertaEn', -1], turnos: ['inicio', -1], autorizaciones: ['fecha', -1], movimientosStock: ['fecha', -1], compras: ['fecha', -1],
+  cuentas: ['abiertaEn', 1], comandas: ['creadaEn', 1], cajas: ['abiertaEn', -1], turnos: ['inicio', -1], autorizaciones: ['fecha', -1], movimientosStock: ['fecha', -1], compras: ['fecha', -1], cierres: ['fecha', -1],
 }
 const MAX_STOCK = 500
 const DIAS_8 = 8 * 86_400_000
@@ -223,10 +223,11 @@ export function describir(m: Movimiento): string {
   if (comanda) return `Pedido a ${comanda.destino}: ${(comanda.items as { cantidad: number; nombre: string }[]).map((i) => `${i.cantidad} ${i.nombre}`).join(', ')}`
   const compra = de('compras')
   if (compra) return `Compra a ${compra.proveedor}${compra.numero ? ` N° ${compra.numero}` : ''}`
+  if (de('cierres') || m.cambios.some((c) => c.t === 'cajas' && c.ruta?.[0] === 'cerradaEn')) return 'Cierre de caja'
   const c = m.cambios.find((x) => x.t === 'cuentas') ?? m.cambios[0]
   const nombres: Record<string, string> = {
     cuentas: 'una cuenta', comandas: 'una comanda', config: 'la configuración', insumos: 'el inventario', productos: 'la carta', categorias: 'la carta',
-    promociones: 'las promociones', mesas: 'el plano', zonas: 'el plano', reservas: 'una reserva', cajas: 'la caja', autorizaciones: 'una autorización', estaciones: 'las estaciones', compras: 'una compra',
+    promociones: 'las promociones', mesas: 'el plano', zonas: 'el plano', reservas: 'una reserva', cajas: 'la caja', autorizaciones: 'una autorización', estaciones: 'las estaciones', compras: 'una compra', cierres: 'un cierre',
   }
   if (c?.t === 'cuentas' && c.ruta?.[0] === 'estado') return 'Cierre de una cuenta'
   return `Cambio en ${nombres[c?.t] ?? 'los datos'}`

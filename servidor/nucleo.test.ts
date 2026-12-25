@@ -45,7 +45,7 @@ function sinc(t: Tienda, pierde = false): R['rechazos'] {
     if (!r.mas && !s().sinc.cola.length) return rechazos
   }
 }
-const COMPARTIDO: (keyof Datos)[] = ['config', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas']
+const COMPARTIDO: (keyof Datos)[] = ['config', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'cierres']
 const foto = (t: Tienda) => JSON.parse(JSON.stringify(Object.fromEntries(COMPARTIDO.map((k) => {
   const x = t.getState()[k]
   // Se comparan sin orden; las listas, por id.
@@ -320,6 +320,24 @@ describe('sincronizar con el servidor del local', () => {
     expect(falso([{ op: 'baja', t: 'compras', id: c.id }])).toEqual(['Una compra no se puede borrar.'])
     expect(falso([{ op: 'poner', t: 'compras', id: c.id, ruta: ['proveedor'], v: 'Otro' }])).toEqual(['Una compra ingresada no se puede modificar.'])
     expect(falso([{ op: 'alta', t: 'compras', id: 'z', v: { ...c, id: 'z' } }], '#04')).toEqual([expect.stringMatching(/permiso/)])
+  })
+
+  it('el reporte de cierre viaja y nadie lo puede cambiar ni volver a emitir', () => {
+    const id = abrir(a, 'm-1'); pedir(a, id); a.getState().enviarComanda(id); pagar(a, id); a.getState().cerrarCuenta(id)
+    sinc(a); sinc(b)
+    // Los dos cierran la misma caja sin verse: vale el primero, con su reporte.
+    a.getState().cerrarCaja(10_000); b.getState().cerrarCaja(1)
+    expect(sinc(a)).toEqual([])
+    expect(sinc(b)).toMatchObject([{ motivo: expect.stringMatching(/ya la habían cerrado/) }])
+    sinc(a); iguales(a, b)
+    expect(b.getState().cierres).toHaveLength(1)
+    const c = b.getState().cierres[0]
+    const mov = (...cambios: object[]) => enviar(EA, [{ id: Math.random().toString(), fecha: 'x', usuarioId: '#01', cambios }], 1e12).rechazos[0]?.motivo
+    expect(mov({ t: 'cierres', id: c.id, op: 'poner', ruta: ['ventas'], v: 1 })).toMatch(/no se puede modificar/)
+    expect(mov({ t: 'cierres', id: c.id, op: 'baja' })).toMatch(/no se puede modificar/)
+    expect(mov({ t: 'cierres', id: 'z', op: 'alta', v: { ...c, id: 'z' } })).toMatch(/solo se crea/)
+    expect(mov({ t: 'cajas', id: c.arqueos[0].id, op: 'poner', ruta: ['contado'], v: 99 })).toMatch(/ya la habían cerrado/)
+    expect(mov({ t: 'cuentas', id, op: 'poner', ruta: ['lineas', { id: cuenta(a, id).lineas[0].id }, 'costoUnit'], v: 1 })).toMatch(/ya había/)
   })
 
   it('un equipo aprobado pero alterado no puede robar', () => {

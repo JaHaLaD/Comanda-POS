@@ -108,7 +108,8 @@ npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender
 - **Sin el PC.** Entra o aprueba quien ya usó su PIN en ese equipo durante el turno (máximo 12 h). Lo aprobado queda «por revisar» en Autorizaciones.
 - **Choques.** Se conservan ambos pagos y Caja avisa; dos cuentas en una mesa se muestran y se pueden juntar; un pedido tardío reabre la cuenta; enviar o anular dos veces lo mismo vale una. Lo rechazado queda a la vista en Configuración → Servidor y equipos.
 - **Operación 100% Local.** Es de cada equipo: anota todo sin enviar ni recibir, y al apagarla lo envía. El PIN se sigue validando en el servidor si responde.
-- **Historial.** Los equipos guardan 8 días de cuentas cerradas y 31 de cajas y autorizaciones; el resto queda en el servidor.
+- **Cierre.** Al cerrar la caja se guarda un reporte que ya no cambia: arqueo, medios de pago, propinas, productos vendidos e inventario por reponer. Sale uno por jornada o por caja, según Configuración. El servidor rechaza modificarlo o cerrar dos veces la misma caja.
+- **Historial.** Los equipos guardan 8 días de cuentas cerradas y 31 de cajas, reportes de cierre y autorizaciones; el resto queda en el servidor.
 
 ## Límites de esta fase
 

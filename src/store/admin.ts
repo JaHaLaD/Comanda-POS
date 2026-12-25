@@ -1,8 +1,10 @@
+import { alcanceDe, armarCierre, arqueoDe } from '../domain/cierre'
 import { pagado } from '../domain/cuenta'
 import { abierta, lugarLibre } from '../domain/mesas'
 import type { Plan } from '../domain/planilla'
 import { conPlantilla, type IdPlantilla } from '../domain/plantillas'
 import { CENTRAL, migrarBodegas } from '../domain/stock'
+import { completar } from '../domain/traspaso'
 import type { Tiempos } from '../domain/tiempos'
 import type { Categoria, Config, Datos, Insumo, ItemReceta, Producto, Promocion } from '../domain/types'
 import { normalizar } from '../lib/formato'
@@ -14,13 +16,7 @@ import { datosDePrueba } from './seed'
 /** Efectivo que debería haber en el cajón. */
 export function efectivoEsperado(s: Datos, cajaId: string): number {
   const caja = s.cajas.find((c) => c.id === cajaId)
-  if (!caja) return 0
-  const pagos = s.cuentas.flatMap((c) => c.pagos).filter((p) => p.cajaId === cajaId && p.metodo === 'efectivo')
-  return (
-    caja.inicial +
-    pagos.reduce((a, p) => a + p.monto + p.propina + p.redondeo, 0) +
-    caja.movimientos.reduce((a, m) => a + (m.tipo === 'ingreso' ? m.monto : -m.monto), 0)
-  )
+  return caja ? arqueoDe(caja, s.cuentas.flatMap((c) => c.pagos)).esperado : 0
 }
 
 const guardarEn = <T extends { id: string }>(lista: T[], x: T) => {
@@ -224,7 +220,12 @@ export const sliceAdmin = (set: Set, get: Get) => ({
     const parciales = s.cuentas.filter((c) => abierta(c) && pagado(c) > 0)
     if (parciales.length) return `Hay ${parciales.length} cuenta(s) con pagos parciales sin cerrar.`
     const esperado = efectivoEsperado(s, caja.id)
-    set((d) => void Object.assign(cajaAbierta(d)!, { cerradaEn: ahoraIso(), cerradaPor: d.usuarioId, contado, esperado }))
+    set((d) => {
+      Object.assign(d.cajas.find((c) => c.id === caja.id)!, { cerradaEn: ahoraIso(), cerradaPor: d.usuarioId, contado, esperado })
+      // El de la jornada espera a que cierre la última caja.
+      if (alcanceDe(d) === 'jornada' && cajaAbierta(d)) return
+      d.cierres.unshift(armarCierre(d, { id: uid(), cajaId: caja.id, usuarioId: d.usuarioId!, ahora: new Date() }))
+    })
   },
 
   /** Con el equipo vinculado, las personas y sus permisos son los del servidor y no se tocan. */
@@ -240,6 +241,7 @@ export const sliceAdmin = (set: Set, get: Get) => ({
     if (get().sinc.activa) return COMPARTIDO
     try {
       const d = JSON.parse(json) as Partial<Datos>
+      completar(d)
       const base = datosDePrueba()
       for (const k of Object.keys(base) as (keyof Datos)[])
         if (d[k] === undefined || Array.isArray(d[k]) !== Array.isArray(base[k])) return 'El archivo no es un respaldo de Comanda.'

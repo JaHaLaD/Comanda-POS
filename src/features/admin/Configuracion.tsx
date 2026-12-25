@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ChefHat, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon, FileSpreadsheet } from 'lucide-react'
+  ArrowLeft, ChefHat, ClipboardCheck, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon, FileSpreadsheet } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
 import { frasesDe } from '../../domain/notas'
@@ -39,7 +39,7 @@ const CANALES: { id: Canal; nombre: string; detalle: string }[] = [
 
 const CORTO: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación' }
 
-type Seccion = 'datos' | 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
+type Seccion = 'datos' | 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'cierre' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
 const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono: LucideIcon }[] }[] = [
   { nombre: 'Mi local', secciones: [
     { id: 'establecimiento', nombre: 'Establecimiento', Icono: Store },
@@ -52,6 +52,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
     { id: 'notas', nombre: 'Notas a estación', Icono: MessageSquareText },
     { id: 'stock', nombre: 'Bodega y stock', Icono: Package },
     { id: 'cobro', nombre: 'Propinas, comprobantes y jornada', Icono: Receipt },
+    { id: 'cierre', nombre: 'Cierre de caja', Icono: ClipboardCheck },
   ] },
   { nombre: 'Este equipo', secciones: [
     ...(LOCAL ? [{ id: 'nube' as const, nombre: 'Servidor y equipos', Icono: Server }, { id: 'accesos' as const, nombre: 'Registro de accesos', Icono: ShieldAlert }] : []),
@@ -171,6 +172,17 @@ export function Configuracion() {
         </div>
       </Panel>
     ),
+    cierre: (
+      <Panel titulo="Cierre de caja">
+        <div className="space-y-5">
+          <Opcion titulo="Reporte de cierre" valor={c.cierre ?? 'jornada'} onCambio={(cierre) => s.configurar({ cierre })} opciones={[
+            ['jornada', 'Uno por jornada', 'Suma todas las cajas del día. Sale al cerrar la última, con el arqueo de cada una.'],
+            ['caja', 'Uno por caja', 'Cada caja emite su reporte al cerrar, solo con lo que cobró.'],
+          ]} />
+          <Interruptor titulo="Arqueo ciego" detalle="Quien cuenta el efectivo no ve cuánto debería haber hasta que cierra la caja." activo={c.arqueoCiego !== false} onCambio={(arqueoCiego) => s.configurar({ arqueoCiego })} />
+        </div>
+      </Panel>
+    ),
     nube: <Nube />,
     accesos: <Accesos />,
     impresion: (
@@ -219,6 +231,7 @@ export function Configuracion() {
     mesas: `${c.apertura === 'directa' ? 'Apertura directa' : 'Con comensales'} · alerta ${c.minutosAlerta} min`,
     stock: `${c.bodega === 'unica' ? 'Bodega única' : 'Bodega por estación'} · ${c.stockCero === 'bloquear' ? 'bloquea sin stock' : 'solo advierte'}`,
     cobro: `Propina ${c.propinaPct}% · corte ${c.horaCorte}`,
+    cierre: `Un reporte por ${c.cierre ?? 'jornada'}${c.arqueoCiego === false ? '' : ' · arqueo ciego'}`,
     nube: s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
     accesos: alertas ? `${plural(alertas, 'aviso', 'avisos')} por revisar` : 'Ingresos, equipos e intentos rechazados',
     impresion: recibe.recibir ? 'Imprime lo de todos los equipos' : imprime ? 'Imprime al enviar' : 'Impresión manual',
