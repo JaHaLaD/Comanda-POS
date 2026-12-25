@@ -16,7 +16,7 @@ export const sliceSinc = (poner: Poner, get: Get) => ({
   sincActivar(modo: 'subir' | 'subir_sin_ventas' | 'bajar'): void {
     const s = get()
     const sinc = { ...SINC_INICIAL, activa: true }
-    if (modo === 'bajar') return poner({ ...vaciar(s, []), sinc, edicionPlano: null })
+    if (modo === 'bajar') return poner({ ...vaciar(s, []), contadores: { cuenta: 0, comanda: 0 }, sinc, edicionPlano: null })
     const limpio: Partial<Base> = modo === 'subir' ? {} : sinVentas(s)
     const cola = cargaInicial({ ...s, ...limpio }).map((cambios) => ({ id: uid(), fecha: ahoraIso(), usuarioId: s.usuarioId ?? '—', cambios }))
     poner({ ...limpio, sinc: { ...sinc, cola } })

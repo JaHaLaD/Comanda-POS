@@ -76,7 +76,7 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
     return <div className="p-6"><Vacio accion={<Boton onClick={() => ir(VOLVER[cuenta.canal])}>Volver</Boton>}>Esta cuenta ya está cerrada.</Vacio></div>
 
   return (
-    <div className="flex h-dvh flex-col">
+    <div className="flex h-[calc(100dvh-var(--aviso))] flex-col">
       <header className="z-10 shrink-0 border-b border-linea bg-panel">
         <div className="flex items-center gap-2 p-2 sm:px-4">
           <BotonIcono titulo="Volver" onClick={() => ir(VOLVER[cuenta.canal])}><ArrowLeft /></BotonIcono>

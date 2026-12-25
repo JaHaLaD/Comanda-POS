@@ -59,8 +59,8 @@ export function Cobro({ cuenta }: { cuenta: Cuenta }) {
   }
 
   return (
-    <div className="min-h-dvh">
-      <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-linea bg-panel p-2 sm:px-4">
+    <div className="min-h-[calc(100dvh-var(--aviso))]">
+      <header className="sticky top-(--aviso) z-10 flex items-center gap-2 border-b border-linea bg-panel p-2 sm:px-4">
         <BotonIcono titulo="Volver" onClick={() => ir(cerrada ? base : `cuenta/${cuenta.id}`)}><ArrowLeft /></BotonIcono>
         <h1 className="min-w-0 flex-1 truncate text-xl">{titulo}</h1>
         <Boton variante="borde" tam="sm" onClick={() => setPapel({})}><Printer size={18} /> {cerrada ? 'Detalle' : 'Pre-cuenta'}</Boton>

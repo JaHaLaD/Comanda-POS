@@ -7,6 +7,7 @@ import { format, parseArgs } from 'node:util'
 import { abrirCertificados } from './certificados'
 import { crearServidor, direcciones } from './http'
 import { abrirLocal } from './nucleo'
+import { abrirPractica } from './practica'
 import { abrirRespaldos } from './respaldos'
 
 const { values: o } = parseArgs({ options: {
@@ -55,7 +56,8 @@ if (o.respaldar) {
 
 const certificados = await abrirCertificados(datos)
 const respaldos = abrirRespaldos(local, respaldosEn)
-const servidor = crearServidor(local, join(dirname(fileURLToPath(import.meta.url)), 'app'), certificados, respaldos)
+const practica = abrirPractica(local, join(datos, 'practica.db'))
+const servidor = crearServidor(local, join(dirname(fileURLToPath(import.meta.url)), 'app'), certificados, respaldos, practica)
 const abrir = (s: typeof servidor.http, p: number) => new Promise<void>((ok) => {
   s.once('error', (e: NodeJS.ErrnoException) => {
     console.error(e.code === 'EADDRINUSE' ? `El puerto ${p} está ocupado. ¿Comanda ya está abierta?` : e)
@@ -77,6 +79,7 @@ if (!o.servicio) {
 /** Si el router le cambia la dirección al PC, el certificado se rehace solo. */
 const cadaMinuto = async () => {
   try { if (await certificados.revisar()) servidor.renovar() } catch (e) { console.error('No se pudo renovar el certificado:', e) }
+  try { if (practica.revisar()) servidor.cambioLocal() } catch (e) { console.error('Práctica:', e) }
   try { await respaldos.revisar() } catch (e) { console.error('Respaldo:', e) }
 }
 setInterval(() => void cadaMinuto(), 60_000).unref()
@@ -87,6 +90,7 @@ const cerrar = async () => {
   if (cerrando) return
   cerrando = true
   await servidor.cerrarTodo()
+  practica.cerrar()
   local.cerrar()
   process.exit(0)
 }

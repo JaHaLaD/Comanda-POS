@@ -6,6 +6,8 @@
  * las alertas; los pasteles suaves (.tono) identifican a cada comensal dentro de una mesa.
  */
 :root {
+  /* Alto de la franja del modo práctica: las barras fijas se corren hacia abajo. */
+  --aviso: 0px;
   --fondo: #e9eeec;
   --panel: #ffffff;
   --suave: #f3f6f5;
@@ -125,7 +127,10 @@
 .papel { font: 500 min(.95rem, calc(100cqw / 24.2)) / 1.35 ui-monospace, 'Roboto Mono', 'DejaVu Sans Mono', monospace; white-space: pre; overflow: hidden; }
 .hoja-comandas { display: none; }
 
+:root[data-practica] { --aviso: 2.25rem; }
+
 @media print {
+  :root[data-practica] :is(.hoja-comandas pre, .imprimible)::before { content: '*** PRÁCTICA: NO PREPARAR NI COBRAR ***'; display: block; margin-bottom: 1em; padding: .5em 0; border: 2px solid #000; text-align: center; font-weight: 800; white-space: normal; }
   body:has(> .hoja-comandas) > :not(.hoja-comandas) { display: none; }
   /* La cola de impresión no arrastra las comandas que alguien tenga abiertas en pantalla. */
   body:has(> .de-la-cola) > .hoja-comandas:not(.de-la-cola) { display: none; }

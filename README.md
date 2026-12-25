@@ -88,6 +88,8 @@ npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender
 - **Respaldos.** Uno al día, cifrado (AES-256-GCM), en `ProgramData\Comanda\respaldos` y en cada unidad que tenga una carpeta `ComandaRespaldos`. Se abren solo con la clave de recuperación (Configuración → Respaldos) y se cargan en un servidor recién instalado.
 - **Impresión.** El equipo con «Imprimir las comandas de todos los equipos» saca en papel lo que llega de los demás. `Comanda.exe` abre Edge con `--kiosk-printing`: imprime en la impresora predeterminada, sin preguntar.
 - **Sin acceso.** «Código de emergencia», en el menú Inicio, crea un código si ningún equipo puede entrar.
+- **Modo práctica.** `servidor/practica.ts` copia el local a `practica.db`, con otra identidad, y todos los equipos trabajan ahí hasta terminarla (24 h como máximo). Cada envío lleva `p_local`: si no es el del momento, el servidor responde 409 y el equipo guarda lo suyo. Así nada real entra en la práctica ni al revés.
+- **Empezar de cero.** Borra ventas y conserva lo demás. Cambia la identidad del local, para que ningún equipo reenvíe lo borrado.
 - **Traspaso.** Configuración → Respaldos → «Traer datos de la versión anterior» carga el archivo de «Descargar respaldo» (`domain/traspaso.ts`, `traspasar` en `servidor/nucleo.ts`). Guarda antes una copia cifrada, avisa si hay cuentas abiertas y no toca los PIN: si el número de una persona ya es de otra con PIN, recibe uno nuevo y sus ventas la siguen.
 
 ### Datos compartidos

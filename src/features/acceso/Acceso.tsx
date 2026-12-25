@@ -17,7 +17,7 @@ export function Acceso() {
   const turno = (u: string) => turnos.find((t) => t.usuarioId === u && !t.fin)
 
   return (
-    <main className="grid min-h-dvh place-items-center p-4">
+    <main className="grid min-h-[calc(100dvh-var(--aviso))] place-items-center p-4">
       <div className="ticket w-full max-w-lg rounded-t-3xl bg-panel px-5 pt-7 sm:px-8">
         <div className="mb-6 flex items-center gap-3">
           <img src="./icono.svg" alt="" className="size-12" />

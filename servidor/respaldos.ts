@@ -59,6 +59,11 @@ export function abrirRespaldos(local: Local, carpeta: string, externas: () => st
       return x
     } finally { rmSync(tmp, { force: true }) }
   }
+  const SIN_COPIA: Falla = { error: 'No se pudo guardar una copia de lo que hay ahora, así que no se cambió nada. Revisa que el PC tenga espacio libre.' }
+  const copiarAntes = async (de: 'traspaso' | 'inicio'): Promise<string | undefined> => {
+    const copia = `comanda-antes-del-${de}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.respaldo`
+    try { guardar(carpeta, copia, await unico()); return copia } catch (e) { console.error(new Date().toISOString(), 'Copia previa:', e) }
+  }
   const unico = () => (ocupado ??= crear().finally(() => { ocupado = undefined }))
 
   async function hacer(): Promise<EstadoRespaldo> {
@@ -92,12 +97,18 @@ export function abrirRespaldos(local: Local, carpeta: string, externas: () => st
     async traspasar(equipo: Equipo, p: Record<string, any>): Promise<object> {
       const r = local.comoAdmin(equipo, p.p_token, () => ({ ok: true }))
       if ('error' in r) return r
-      const copia = `comanda-antes-del-traspaso-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.respaldo`
-      try { guardar(carpeta, copia, await unico()) } catch (e) {
-        console.error(new Date().toISOString(), 'Traspaso:', e)
-        return { error: 'No se pudo guardar una copia de lo que hay ahora, así que no se cambió nada. Revisa que el PC tenga espacio libre.' }
-      }
+      const copia = await copiarAntes('traspaso')
+      if (!copia) return SIN_COPIA
       const x = local.traspasar(equipo, p)
+      return 'error' in x ? x : { ...x, copia }
+    },
+    async empezarDeCero(equipo: Equipo, p: Record<string, any>): Promise<object> {
+      const r = local.comoAdmin(equipo, p.p_token, () => ({ ok: true }))
+      if ('error' in r) return r
+      const copia = await copiarAntes('inicio')
+      if (!copia) return SIN_COPIA
+      const x = local.empezarDeCero(equipo, p)
+      if ('error' in x) rmSync(join(carpeta, copia), { force: true })
       return 'error' in x ? x : { ...x, copia }
     },
     respaldo_estado: (equipo: Equipo, p: Record<string, any>) => local.comoAdmin(equipo, p.p_token, () => ({ ...local.estadoRespaldo(), externas: externas(), carpeta })),

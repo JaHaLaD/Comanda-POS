@@ -4,6 +4,7 @@ import { Puerta } from './features/acceso/Puerta'
 import { Cobro } from './features/cobro/Cobro'
 import { ColaImpresion } from './features/produccion/ColaImpresion'
 import { Pedido } from './features/pedido/Pedido'
+import { AvisoPractica } from './layout/AvisoPractica'
 import { Armazon } from './layout/Armazon'
 import { MODULOS, moduloVisible } from './layout/modulos'
 import { usePuerta } from './nube/local'
@@ -26,6 +27,7 @@ export function App() {
   const adentro = usePuerta((p) => p.estado === 'listo')
   return (
     <>
+      <AvisoPractica />
       {!adentro ? <Puerta /> : usuario?.activo ? <Contenido key={usuario.id} /> : <Acceso />}
       {adentro && <ColaImpresion />}
       <CapaAutorizacion />

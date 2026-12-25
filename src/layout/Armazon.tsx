@@ -27,11 +27,11 @@ export function Armazon({ modulos, actual, onIr, children }: { modulos: Modulo[]
     ))
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-[calc(100dvh-var(--aviso))] flex-col">
       <Encabezado menu={!simple && modulos.length > 1 ? () => setMenu(true) : undefined} />
       <div className="flex min-h-0 flex-1">
         {!simple && modulos.length > 1 && (
-          <nav aria-label="Módulos" className="sticky top-16 hidden h-[calc(100dvh-4rem)] w-56 shrink-0 space-y-1 overflow-y-auto bg-panel p-3 lg:block">{enlaces()}</nav>
+          <nav aria-label="Módulos" className="sticky top-[calc(4rem+var(--aviso))] hidden h-[calc(100dvh-4rem-var(--aviso))] w-56 shrink-0 space-y-1 overflow-y-auto bg-panel p-3 lg:block">{enlaces()}</nav>
         )}
         <main className={`min-w-0 flex-1 ${simple ? 'pb-24' : ''}`}>{children}</main>
       </div>
@@ -61,7 +61,7 @@ function Encabezado({ menu }: { menu?: () => void }) {
   const lleno = personas >= config.aforoMaximo
   const jornada = new Date(`${jornadaDe(ahora, config.horaCorte)}T12:00`)
   return (
-    <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-linea bg-panel px-3 sm:gap-4 sm:px-5">
+    <header className="sticky top-(--aviso) z-20 flex h-16 items-center gap-2 border-b border-linea bg-panel px-3 sm:gap-4 sm:px-5">
       {menu && <BotonIcono titulo="Abrir módulos" onClick={menu} className="-ml-1 lg:hidden"><Menu /></BotonIcono>}
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm leading-tight font-bold sm:text-base sm:[font-stretch:112%]">{config.nombreLocal}</p>

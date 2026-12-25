@@ -26,6 +26,9 @@ const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const COMPARTIDAS = new Set<string>(Object.values(TABLAS))
 const CON_ORDEN = new Set(['estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas'])
 
+/** Lo que se vende u ocurre en el día a día; el resto es la configuración del local. */
+const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock')"
+
 const huella = (x: string) => createHash('sha256').update(x).digest('hex')
 const texto = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice(0, max) : '')
 const iso = () => new Date().toISOString()
@@ -464,6 +467,44 @@ export function abrirLocal(archivo: string) {
         return { vistos: ms.map((m) => m.id), rechazos, ...(yo && autorizado(yo, 'equipo') && { alertas: alertas() }), filas: [...n.filas, ...deVuelta.values()], cursor: n.cursor, mas: n.mas }
       })
     },
+    // ---------- Práctica y puesta en marcha ----------
+    practicaDesde(ms?: number | null): number | undefined {
+      if (ms === null) hacer("delete from ajustes where clave = 'practica'")
+      else if (ms) fijar('practica', String(ms))
+      return Number(ajuste('practica')) || undefined
+    },
+    enCurso: () => ({
+      cuentas: lista<{ estado: string }>('cuentas').filter((c) => c.estado === 'abierta' || c.estado === 'pidiendo_cuenta').length,
+      cajas: lista<{ cerradaEn?: string }>('cajas').filter((c) => !c.cerradaEn).length,
+    }),
+    sumarEquipo: (e: Equipo) => hacer('insert or ignore into equipos values (?, ?, ?, ?, ?, null)', e.id, e.nombre, `copia ${e.id}`, Date.now(), Date.now()),
+    /** Misma carta, mesas, personas y PIN; sin ventas y con otra identidad. Las llaves de los equipos se quedan solo en el original. */
+    async copiarParaPractica(destino: string): Promise<void> {
+      await backup(db, destino)
+      const c = new DatabaseSync(destino)
+      try {
+        c.exec(`pragma foreign_keys = off; begin;
+          delete from filas where t in ${DE_VENTAS}; delete from sesiones; delete from codigos; delete from movimientos; delete from registro;
+          update equipos set llave = 'copia ' || id; delete from ajustes where clave in ('practica', 'clave_respaldo', 'respaldo', 'registro_visto', 'local'); commit; vacuum;`)
+      } finally { c.close() }
+    },
+    /** Borra las ventas y conserva la carta, las mesas y las personas. Con otra identidad, cada equipo descarga todo de nuevo y no puede reenviar lo borrado. */
+    empezarDeCero: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, (yo): { ok: true } | Falla => {
+      if (!autorizado(yo, 'configurar')) return { error: 'Tu perfil no puede cambiar la configuración.' }
+      const problema = probarPin(yo, p.p_pin)
+      if (problema) { anotarPin(equipo, yo, problema); return { error: problema, codigo: 'pin' } }
+      return juntos(() => {
+        const n = uno<{ n: number }>("select count(*) n from filas where t = 'cuentas' and borrado = 0")!.n
+        db.exec(`delete from filas where t in ${DE_VENTAS}`)
+        for (const { unionTemporal, unidaA, ...m } of lista<Objeto>('mesas')) if (unionTemporal) escribir('mesas', m.id, m)
+        hacer('delete from sesiones')
+        fijar('local', randomUUID())
+        siguienteRev()
+        anotar('empezo_de_cero', equipo.id, yo, `${n} cuentas borradas`)
+        return { ok: true }
+      })
+    }),
+
     // ---------- Traspaso ----------
     /**
      * Reemplaza carta, mesas, inventario, configuración y ventas por las de la versión anterior. Quien ya tiene PIN aquí se

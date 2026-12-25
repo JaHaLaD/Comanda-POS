@@ -51,6 +51,7 @@ function escuchar(): void {
   dejarDeEscuchar()
   const f = fuente = new EventSource('/api/vivo')
   f.onopen = () => { if (fuente === f) { vivo = true; programar(0) } }
+  f.addEventListener('local', () => void revisarPuerta())
   f.onmessage = (e) => { if (fuente === f) anunciada(Number(e.data)) }
   // El navegador reintenta solo. Una vuelta averigua si se cayó el PC o si ya no hay permiso.
   f.onerror = () => { if (fuente === f && vivo) { vivo = false; programar(0) } }

@@ -6,6 +6,7 @@ import { hostname } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
 import { ipsLocales, type Certificados } from './certificados'
 import { paginaCerrada, paginaInstalar } from './instalar'
+import type { Practica } from './practica'
 import type { Respaldos } from './respaldos'
 import { FUNCIONES, type Local } from './nucleo'
 
@@ -18,6 +19,7 @@ const MAX_VIVOS_POR_EQUIPO = 12
 const MAX_CUERPO = 4 * 1024 * 1024
 const MAX_TRASPASO = 24 * 1024 * 1024
 const MAX_RESPALDO = 512 * 1024 * 1024
+const SOLO_DE_VERDAD = /^\/api\/(equipos_|respaldo_|traspasar$|empezar_de_cero$)/
 const DE_RESPALDO = ['respaldo_estado', 'respaldo_clave', 'respaldo_ahora'] as const
 const TIPOS: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -47,19 +49,27 @@ export interface Servidor {
   /** Sin cifrar. La app solo se entrega a este mismo PC; a los demás, el certificado. */
   http: Server
   https: Server
+  cambioLocal: () => void
   renovar: () => void
   cerrarTodo: () => Promise<void>
 }
-export function crearServidor(local: Local, carpeta: string, certificados: Certificados, respaldos: Respaldos): Servidor {
+export function crearServidor(local: Local, carpeta: string, certificados: Certificados, respaldos: Respaldos, practica: Practica): Servidor {
   const vivos = new Map<ServerResponse, string>()
   const codigosPorIp = freno(10, 10 * 60_000)
   const codigosEnTotal = freno(600, 10 * 60_000)
-  let anunciada = local.rev()
+  /** Los permisos de los equipos son siempre los del local de verdad; los datos, los que toquen. */
+  const datos = () => practica.actual()
+  let anunciada = datos().rev()
   const anunciar = () => {
-    const rev = local.rev()
+    const rev = datos().rev()
     if (rev === anunciada) return
     anunciada = rev
     for (const r of vivos.keys()) r.write(`data: ${rev}\n\n`)
+  }
+  /** Cambió el local con el que se trabaja: cada equipo vuelve a preguntar cuál es. */
+  const cambioLocal = () => {
+    anunciada = datos().rev()
+    for (const r of vivos.keys()) r.write('event: local\ndata: 1\n\n')
   }
   const latido = setInterval(() => { for (const r of vivos.keys()) r.write(': \n\n') }, 20_000).unref()
 
@@ -75,13 +85,13 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
     const equipo = local.equipoDe(llave)
     const aprobado = typeof equipo === 'object'
     if (ruta === '/api/estado' && q.method === 'GET')
-      return responder(r, 200, aprobado ? { aprobado, equipo: equipo.nombre, ...local.estado(), direcciones: direcciones(http, https), huella: certificados.huella } : { aprobado, anulado: equipo === 'anulado', ...(!cifrada && local.sinEquipos() && { primero: true }) })
+      return responder(r, 200, aprobado ? { aprobado, equipo: equipo.nombre, ...datos().estado(), practica: practica.activa(), direcciones: direcciones(http, https), huella: certificados.huella } : { aprobado, anulado: equipo === 'anulado', ...(!cifrada && local.sinEquipos() && { primero: true }) })
 
     if (ruta === '/api/vivo' && q.method === 'GET') {
       if (!aprobado) return responder(r, 401, { error: 'Equipo no autorizado.', codigo: 'equipo' })
       if ([...vivos.values()].filter((id) => id === equipo.id).length >= MAX_VIVOS_POR_EQUIPO) return responder(r, 429, { error: 'Demasiadas ventanas abiertas.' })
       r.writeHead(200, { ...CABECERAS, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' })
-      r.write(`retry: 2000\ndata: ${local.rev()}\n\n`)
+      r.write(`retry: 2000\ndata: ${datos().rev()}\n\n`)
       vivos.set(r, equipo.id)
       r.on('close', () => vivos.delete(r))
       return
@@ -103,10 +113,26 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
       const p = await cuerpo(q, 2048)
       const x = !cifrada && !p.codigo && local.sinEquipos() ? local.aprobarPrimero(p.nombre) : local.aprobar(p.codigo, p.nombre)
       if ('error' in x) return responder(r, 200, x)
+      const nuevo = local.equipoDe(x.llave)
+      if (typeof nuevo === 'object') practica.sumar(nuevo)
       return responder(r, 200, { ok: true }, { 'Set-Cookie': `${galleta}=${x.llave}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${cifrada ? '; Secure' : ''}` })
     }
 
     if (!aprobado) return responder(r, 401, { error: 'Este equipo no está autorizado.', codigo: 'equipo', anulado: equipo === 'anulado' })
+    if (ruta === '/api/practica_iniciar' || ruta === '/api/practica_terminar') {
+      const p = await cuerpo(q, 2048)
+      const x = ruta.endsWith('iniciar') ? await practica.iniciar(equipo, p) : practica.terminar(equipo, p)
+      responder(r, 200, x)
+      if ('ok' in x) cambioLocal()
+      return
+    }
+    if (practica.activa() && SOLO_DE_VERDAD.test(ruta)) return responder(r, 200, { error: 'No disponible en modo práctica. Termínalo primero.', codigo: 'practica' }, { Connection: 'close' })
+    if (ruta === '/api/empezar_de_cero') {
+      const x = await respaldos.empezarDeCero(equipo, await cuerpo(q, 2048))
+      responder(r, 200, x)
+      if ('ok' in x) cambioLocal()
+      return
+    }
     if (ruta === '/api/respaldo_descargar') {
       const x = await respaldos.descargar(equipo, await cuerpo(q, 2048))
       if ('error' in x) return responder(r, 200, x)
@@ -123,7 +149,11 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
     const nombre = FUNCIONES.find((f) => ruta === `/api/${f}`)
     if (!nombre) return responder(r, 404, { error: 'No existe.' })
     const p = await cuerpo(q, MAX_CUERPO)
-    const x = local[nombre](equipo, p) as object
+    const ahora = datos()
+    // Una venta de verdad que quedó pendiente no puede entrar en la práctica, ni al revés.
+    if (nombre !== 'crear_local' && !(nombre === 'leer_equipo' && p.p_local === undefined) && p.p_local !== ahora.estado().local)
+      return responder(r, 409, { error: 'Este equipo tiene los datos de otro momento. Se actualiza solo; si no, recarga la página.', codigo: 'local' })
+    const x = ahora[nombre](equipo, p) as object
     responder(r, 200, x)
     if (nombre === 'equipos_anular' && 'ok' in x) for (const [v, id] of vivos) if (id === p.p_id) v.end()
     anunciar()
@@ -185,6 +215,7 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
   }
   return {
     http, https,
+    cambioLocal,
     renovar: () => https.setSecureContext({ ...certificados.sitio(), minVersion: 'TLSv1.2' }),
     cerrarTodo: async () => {
       clearInterval(latido)

@@ -11,8 +11,10 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { abrirCertificados, type Certificados } from './certificados'
 import { crearServidor } from './http'
 import { abrirLocal, type Local } from './nucleo'
+import { abrirPractica, type Practica } from './practica'
 import { abrirRespaldos } from './respaldos'
 
+let practica: Practica
 let local: Local, s: ReturnType<typeof crearServidor>, U: string, H: string, c: Certificados, ca: string
 beforeAll(async () => {
   c = await abrirCertificados(mkdtempSync(join(tmpdir(), 'comanda-')), () => ['192.168.1.20'])
@@ -22,12 +24,13 @@ beforeEach(async () => {
   const d = mkdtempSync(join(tmpdir(), 'comanda-'))
   writeFileSync(join(d, 'index.html'), 'app')
   local = abrirLocal(':memory:')
-  s = crearServidor(local, d, c, abrirRespaldos(local, d))
+  practica = abrirPractica(local, join(d, 'practica.db'))
+  s = crearServidor(local, d, c, abrirRespaldos(local, d), practica)
   await Promise.all([s.http, s.https].map((x) => new Promise<void>((ok) => x.listen(0, '127.0.0.1', ok))))
   U = `https://127.0.0.1:${(s.https.address() as AddressInfo).port}`
   H = `http://127.0.0.1:${(s.http.address() as AddressInfo).port}`
 })
-afterEach(async () => { vi.useRealTimers(); await s.cerrarTodo(); local.cerrar() })
+afterEach(async () => { vi.useRealTimers(); await s.cerrarTodo(); practica.cerrar(); local.cerrar() })
 
 /** Como fetch, pero confiando solo en la autoridad del local. */
 const pedir = (url: string, o: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
@@ -40,7 +43,7 @@ const pedir = (url: string, o: { method?: string; headers?: Record<string, strin
     q.end(o.body)
   })
 const post = (ruta: string, datos: unknown, h: Record<string, string> = {}, base = U) =>
-  pedir(base + ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, ...h }, body: typeof datos === 'string' ? datos : JSON.stringify(datos) })
+  pedir(base + ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base, ...h }, body: typeof datos === 'string' ? datos : JSON.stringify({ ...(!/aprobar|crear_local/.test(ruta) && { p_local: practica.actual().estado().local }), ...(datos as object) }) })
 const aprobar = async (nombre = 'Caja') => {
   const r = await post('/api/aprobar', { codigo: local.nuevoCodigo().codigo, nombre })
   return r.headers.get('set-cookie')!.split(';')[0]
@@ -181,4 +184,32 @@ it('el registro muestra los intentos solo a quien administra, y avisa una vez', 
   await post('/api/registro_visto', { p_token, p_id: registro[0].id }, { Cookie: a })
   expect((await sinc()).alertas).toBe(0)
   expect((await (await post('/api/registro_listar', { p_token: 'x' }, { Cookie: a })).json()).codigo).toBe('sesion')
+})
+
+it('en práctica todos trabajan en la copia, y nada de verdad entra en ella ni al revés', async () => {
+  const a = await aprobar(), b = await aprobar('Celular')
+  await crear(a)
+  const deVerdad = local.estado().local
+  const venta = (id: string, p_local: string) => post('/api/sincronizar', { p_local, p_cursor: 0, p_movimientos: [{ id, fecha: 'x', usuarioId: '#01', cambios: [{ t: 'cuentas', id, op: 'alta', v: { id, folio: 1, estado: 'abierta', lineas: [], pagos: [], comensales: [], garzonId: '#01' } }] }] }, { Cookie: b })
+  const { token: p_token } = await entrar(a)
+  await entrar(b)
+  const { flujo } = await pedir(`${U}/api/vivo`, { headers: { Cookie: b } })
+  let oido = ''
+  flujo.on('data', (x: Buffer) => { oido += x })
+  expect((await post('/api/practica_iniciar', { p_token: 'x' }, { Cookie: a }).then((r) => r.json())).codigo).toBe('sesion')
+  expect(await (await post('/api/practica_iniciar', { p_token }, { Cookie: a })).json()).toEqual({ ok: true })
+  await vi.waitFor(() => expect(oido).toContain('event: local'))
+  const e = await (await pedir(`${U}/api/estado`, { headers: { Cookie: b } })).json()
+  expect(e).toMatchObject({ practica: true, listo: true })
+  expect(e.local).not.toBe(deVerdad)
+  expect((await venta('v1', deVerdad)).status).toBe(409)
+  expect((await post('/api/sincronizar', { p_local: undefined, p_cursor: 0, p_movimientos: [] }, { Cookie: b })).status).toBe(409)
+  const { token: t2 } = await entrar(b)
+  expect((await (await venta('p1', e.local)).json()).rechazos).toEqual([])
+  for (const f of ['equipos_codigo', 'respaldo_clave', 'respaldo_descargar', 'traspasar', 'empezar_de_cero']) expect((await (await post(`/api/${f}`, { p_token: t2 }, { Cookie: b })).json()).codigo).toBe('practica')
+  expect(await (await post('/api/practica_terminar', { p_token: t2 }, { Cookie: b })).json()).toEqual({ ok: true })
+  expect((await venta('p2', e.local)).status).toBe(409)
+  const x = await (await venta('v1', deVerdad)).json()
+  expect(x.filas.filter((f: { t: string }) => f.t === 'cuentas').map((f: { id: string }) => f.id)).toEqual(['v1'])
+  flujo.destroy()
 })

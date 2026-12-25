@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ChefHat, ChevronRight, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon,
+  ArrowLeft, ChefHat, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
@@ -14,6 +14,7 @@ import { usePuerta } from '../../nube/local'
 import { plural } from '../../lib/formato'
 import { Accesos } from './Accesos'
 import { Nube } from './Nube'
+import { PracticaYPuesta } from './Practica'
 import { Respaldos } from './Respaldos'
 import { Traspaso } from './Traspaso'
 import { alternarEstacion, guardarImprimeAlEnviar, imprimeAlEnviar, recibirComandas, usePreferencias } from '../produccion/impresion'
@@ -37,7 +38,7 @@ const CANALES: { id: Canal; nombre: string; detalle: string }[] = [
 
 const CORTO: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación' }
 
-type Seccion = 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'accesos' | 'impresion' | 'respaldo'
+type Seccion = 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
 const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono: LucideIcon }[] }[] = [
   { nombre: 'Mi local', secciones: [
     { id: 'establecimiento', nombre: 'Establecimiento', Icono: Store },
@@ -53,6 +54,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
   { nombre: 'Este equipo', secciones: [
     ...(LOCAL ? [{ id: 'nube' as const, nombre: 'Servidor y equipos', Icono: Server }, { id: 'accesos' as const, nombre: 'Registro de accesos', Icono: ShieldAlert }] : []),
     { id: 'impresion', nombre: 'Impresión', Icono: Printer },
+    ...(LOCAL ? [{ id: 'practica' as const, nombre: 'Práctica y puesta en marcha', Icono: FlaskConical }] : []),
     { id: 'respaldo', nombre: LOCAL ? 'Respaldos' : 'Pruebas y respaldo', Icono: DatabaseBackup },
   ] },
 ]
@@ -66,6 +68,7 @@ export function Configuracion() {
   const s = useStore()
   const c = s.config
   const alertas = usePuerta((p) => p.alertas)
+  const practica = usePuerta((p) => p.practica)
   const [nueva, setNueva] = useState('')
   const [borrar, setBorrar] = useState<string | null>(null)
   const [imprime, setImprime] = useState(imprimeAlEnviar)
@@ -180,6 +183,7 @@ export function Configuracion() {
         <Interruptor disabled={recibe.recibir} titulo="Imprimir comandas al enviar" detalle="Al enviar un pedido o cobrar una venta rápida se abre la impresión de 80 mm, una hoja por estación. Actívalo solo donde haya impresora." activo={imprime} onCambio={(v) => { guardarImprimeAlEnviar(v); setImprime(v) }} />
       </Panel>
     ),
+    practica: <PracticaYPuesta />,
     respaldo: LOCAL ? <div className="space-y-4"><Respaldos /><Traspaso /></div> : (
       <Panel titulo="Pruebas y respaldo">
         <Interruptor titulo="Modo de pruebas" detalle="Permite cambiar de perfil desde el encabezado sin PIN. Apágalo antes de operar de verdad." activo={c.modoPruebas} onCambio={(modoPruebas) => s.configurar({ modoPruebas })} />
@@ -210,6 +214,7 @@ export function Configuracion() {
     nube: s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
     accesos: alertas ? `${plural(alertas, 'aviso', 'avisos')} por revisar` : 'Ingresos, equipos e intentos rechazados',
     impresion: recibe.recibir ? 'Imprime lo de todos los equipos' : imprime ? 'Imprime al enviar' : 'Impresión manual',
+    practica: practica ? 'Modo práctica encendido' : 'Probar sin tocar lo real · borrar ventas de prueba',
     respaldo: LOCAL ? 'Copia diaria cifrada' : c.modoPruebas ? 'Modo de pruebas encendido' : 'Descargar o cargar datos',
   }
 

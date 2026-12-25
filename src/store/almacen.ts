@@ -33,6 +33,10 @@ export const marcarVinculado = (v: boolean) => (v ? localStorage.setItem(CLAVE_V
 const CLAVE_LOCAL = 'comanda-local'
 export const leerLocal = () => localStorage.getItem(CLAVE_LOCAL)
 export const guardarLocal = (id: string) => localStorage.setItem(CLAVE_LOCAL, id)
+/** Los datos de este equipo son del modo práctica. */
+const CLAVE_PRACTICA = 'comanda-practica'
+export const enPractica = () => localStorage.getItem(CLAVE_PRACTICA) === 'si'
+export const marcarPractica = (v: boolean) => (v ? localStorage.setItem(CLAVE_PRACTICA, 'si') : localStorage.removeItem(CLAVE_PRACTICA))
 /** Borra de este equipo todo lo de Comanda. */
 export function olvidarTodo(): void {
   for (const c of [localStorage, sessionStorage]) for (const k of Object.keys(c)) if (k.startsWith('comanda')) c.removeItem(k)

@@ -4,7 +4,7 @@ import { puede } from '../domain/permisos'
 import type { Traspaso } from '../domain/traspaso'
 import type { Perfil, Usuario } from '../domain/types'
 import { useStore } from '../store'
-import { guardarLocal, leerLocal, leerToken, marcarVinculado, olvidarTodo, vinculado } from '../store/almacen'
+import { enPractica, guardarLocal, leerLocal, leerToken, marcarPractica, marcarVinculado, olvidarTodo, vinculado } from '../store/almacen'
 import type { Fallo } from '../store/base'
 import { sinVentas } from '../store/sinc'
 import { olvidarPin } from './sinConexion'
@@ -19,7 +19,7 @@ const S = () => useStore.getState()
 export interface Direccion { instalar: string; app: string }
 type Estado = 'revisando' | 'sin_servidor' | 'sin_permiso' | 'crear' | 'otro' | 'listo'
 /** Qué ve este equipo antes de la pantalla de ingreso. Uno que ya entró antes abre aunque el PC esté apagado. */
-export const usePuerta = create<{ estado: Estado; anulado?: boolean; primero?: boolean; direcciones: Direccion[]; huella?: string; alertas: number }>(() => ({ estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [], alertas: 0 }))
+export const usePuerta = create<{ estado: Estado; anulado?: boolean; primero?: boolean; direcciones: Direccion[]; huella?: string; alertas: number; practica: boolean; otroPractica?: boolean }>(() => ({ practica: LOCAL && enPractica(), estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [], alertas: 0 }))
 
 /** undefined = el servidor no respondió como se esperaba. */
 export async function pedir(funcion: string, datos?: object): Promise<{ estado: number; datos: any } | undefined> {
@@ -32,7 +32,7 @@ export async function pedir(funcion: string, datos?: object): Promise<{ estado: 
   } catch { return undefined }
 }
 
-export interface EstadoServidor { aprobado: boolean; anulado?: boolean; primero?: boolean; local?: string; listo?: boolean; direcciones?: Direccion[]; huella?: string }
+export interface EstadoServidor { aprobado: boolean; anulado?: boolean; primero?: boolean; local?: string; listo?: boolean; practica?: boolean; direcciones?: Direccion[]; huella?: string }
 export async function revisarPuerta(): Promise<void> {
   const r = await pedir('estado')
   if (!r || r.estado !== 200) return usePuerta.setState({ estado: vinculado() ? 'listo' : 'sin_servidor' })
@@ -45,11 +45,12 @@ export async function revisarPuerta(): Promise<void> {
   usePuerta.setState({ direcciones: e.direcciones ?? [], huella: e.huella })
   if (vinculado()) {
     if (leerLocal() === e.local && e.listo) return usePuerta.setState({ estado: 'listo' })
-    if (S().sinc.cola.length) return usePuerta.setState({ estado: 'otro' })
+    // Lo que quedó sin enviar de una práctica no le sirve a nadie; lo de verdad espera a que la práctica termine.
+    if (S().sinc.cola.length && !enPractica()) return usePuerta.setState({ estado: 'otro', otroPractica: !!e.practica })
     soltar()
   }
   if (!e.listo) return usePuerta.setState({ estado: 'crear' })
-  await tomarLocal(e.local!)
+  await tomarLocal(e.local!, !!e.practica)
 }
 function soltar(): void {
   S().sincApagar()
@@ -63,15 +64,16 @@ export async function usarEsteServidor(): Promise<void> {
   await revisarPuerta()
 }
 
-async function tomarLocal(local: string): Promise<void> {
+async function tomarLocal(local: string, practica: boolean): Promise<void> {
   const r = await pedir('leer_equipo', {})
   if (r?.estado !== 200) return usePuerta.setState({ estado: 'sin_servidor' })
   marcarVinculado(true)
   guardarLocal(local)
+  marcarPractica(practica)
   S().bloquear()
   S().aplicarEquipo(...personasDe(r.datos))
   S().sincActivar('bajar')
-  usePuerta.setState({ estado: 'listo' })
+  usePuerta.setState({ estado: 'listo', practica })
 }
 export type Personas = { usuarios: { datos: Usuario; borrado: boolean; tiene_pin?: boolean }[]; perfiles: { datos: Perfil; borrado: boolean }[] }
 export const personasDe = (r: Personas): [Usuario[], Perfil[]] => [
@@ -114,7 +116,7 @@ export async function crearEnServidor(nombre: string, pin: string): Promise<Fall
 export async function traspasar(t: Traspaso, descartar: boolean): Promise<{ sinPin: string[]; copia: string } | { error: string; codigo?: string }> {
   try {
     const r = await fetch('/api/traspasar', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: leerToken() ?? '', p_descartar: descartar, ...t }), signal: AbortSignal.timeout(180_000),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_local: leerLocal() ?? '', p_token: leerToken() ?? '', p_descartar: descartar, ...t }), signal: AbortSignal.timeout(180_000),
     })
     return await r.json()
   } catch { return { error: SIN_SERVIDOR } }

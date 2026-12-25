@@ -8,15 +8,16 @@ import { Boton, Campo } from '../../ui/kit'
 /** Lo primero que ve un equipo que el servidor del local no conoce. No muestra nada del local. */
 export function Puerta() {
   useTema()
-  const { estado, anulado, primero } = usePuerta()
+  const { estado, anulado, primero, otroPractica } = usePuerta()
+  const esperando = estado === 'sin_servidor' || (estado === 'otro' && otroPractica)
   const pendientes = useStore((s) => s.sinc.cola.length)
   useEffect(() => {
-    if (estado !== 'sin_servidor') return
+    if (!esperando) return
     const t = setInterval(() => void revisarPuerta(), 3000)
     return () => clearInterval(t)
-  }, [estado])
+  }, [esperando])
   return (
-    <main className="grid min-h-dvh place-items-center p-4">
+    <main className="grid min-h-[calc(100dvh-var(--aviso))] place-items-center p-4">
       <div className="ticket w-full max-w-md rounded-t-3xl bg-panel px-5 pt-7 pb-8 sm:px-8">
         <div className="mb-6 flex items-center gap-3">
           <img src="./icono.svg" alt="" className="size-12" />
@@ -32,7 +33,13 @@ export function Puerta() {
         )}
         {estado === 'sin_permiso' && (primero ? <Primero /> : <Codigo anulado={anulado} />)}
         {estado === 'crear' && <Crear />}
-        {estado === 'otro' && (
+        {estado === 'otro' && otroPractica && (
+          <>
+            <h1 className="mb-2 text-xl">El local está en modo práctica</h1>
+            <p className="text-tinta2">Este equipo guarda {plural(pendientes, 'cambio de verdad', 'cambios de verdad')} sin enviar. Están a salvo: se envían solos cuando un administrador termine la práctica.</p>
+          </>
+        )}
+        {estado === 'otro' && !otroPractica && (
           <>
             <h1 className="mb-2 text-xl">El servidor tiene otros datos</h1>
             <p className="mb-5 text-tinta2">
