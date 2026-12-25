@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $Programa = "$env:ProgramFiles\Comanda"; $Datos = "$env:ProgramData\Comanda"; $Memoria = "$env:TEMP\comanda-prueba.json"
 if (Test-Path $Datos) { throw 'Este PC ya tiene datos de Comanda: no se prueba aquí.' }
 function Ok($v, $que) { if (-not $v) { throw "FALLA · $que" }; Write-Host "ok · $que" }
-function Node { & "$Programa\node.exe" @args; if ($LASTEXITCODE) { throw "FALLA · $args" } }
+function Node { & "$Programa\node.exe" @args; if ($LASTEXITCODE) { Diagnostico; throw "FALLA · $args" } }
 function Diagnostico {
   $ErrorActionPreference = 'Continue'
   Write-Host '--- registro'; Get-Content "$Datos\servidor.log" -Tail 30 | Write-Host
