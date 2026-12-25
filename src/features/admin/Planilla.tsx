@@ -1,10 +1,11 @@
 import { FileDown, FileUp } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { armarPlanilla, revisarPlanilla, type FilaPlan, type Plan } from '../../domain/planilla'
+import { armarRecetas, esDeRecetas, revisarRecetas, sinExistencias } from '../../domain/recetas'
 import { conPlantilla, PLANTILLAS, type IdPlantilla } from '../../domain/plantillas'
 import { paraTraspasar } from '../../domain/traspaso'
 import { plural } from '../../lib/formato'
-import { escribirXlsx, leerXlsx } from '../../lib/xlsx'
+import { escribirXlsx, leerXlsx, type Hoja } from '../../lib/xlsx'
 import { traspasar, usePuerta } from '../../nube/local'
 import { LOCAL } from '../../nube/modo'
 import { sincronizarAhora } from '../../nube/sincronizar'
@@ -20,35 +21,41 @@ const GRUPOS: { tipo: FilaPlan['tipo']; uno: string; varios: string; clase: stri
   { tipo: 'error', uno: 'fila con error, no se carga', varios: 'filas con error, no se cargan', clase: 'text-peligro' },
   { tipo: 'cambia', uno: 'cambia', varios: 'cambian', clase: '' },
   { tipo: 'nuevo', uno: 'nuevo', varios: 'nuevos', clase: '' },
+  { tipo: 'falta', uno: 'incompleto, queda para después', varios: 'incompletos, quedan para después', clase: 'text-tinta2' },
 ]
 
 function Excel() {
   const s = useStore()
   const archivo = useRef<HTMLInputElement>(null)
   const [plan, setPlan] = useState<Plan>()
-  const descargar = () => {
+  const [advertir, setAdvertir] = useState(true)
+  const descargar = (nombre: string, hojas: Hoja[]) => {
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([escribirXlsx(armarPlanilla(s))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
-    a.download = 'comanda-carta.xlsx'
+    a.href = URL.createObjectURL(new Blob([escribirXlsx(hojas)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    a.download = nombre
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
   }
   const abrir = async (f: File) => {
     if (f.size > 10 * 1024 * 1024) return resultado('El archivo es demasiado grande.')
     try {
-      const p = revisarPlanilla(leerXlsx(new Uint8Array(await f.arrayBuffer())), useStore.getState())
+      const hojas = leerXlsx(new Uint8Array(await f.arrayBuffer()))
+      const p = (esDeRecetas(hojas) ? revisarRecetas : revisarPlanilla)(hojas, useStore.getState())
       if ('error' in p) return resultado(p.error)
+      setAdvertir(true)
       setPlan(p)
     } catch { resultado('No se pudo leer. Guárdalo como «Libro de Excel (.xlsx)» y sin contraseña.') }
   }
-  const listos = plan ? plan.productos.length + plan.insumos.length + plan.mesas.length : 0
+  const listos = !plan ? 0 : plan.recetas ? plan.filas.filter((f) => f.tipo === 'nuevo' || f.tipo === 'cambia').length : plan.productos.length + plan.insumos.length + plan.mesas.length
+  const sinStock = plan?.recetas && s.config.stockCero === 'bloquear' ? sinExistencias(plan, s) : []
   const cargar = async () => {
     if (plan!.mesas.length) {
       const id = await pedirAutorizacion({ permiso: 'aut_editar_plano', detalle: `Cargar ${plural(plan!.mesas.length, 'mesa', 'mesas')} desde Excel` })
       if (!id || !resultado(s.abrirEdicionPlano(id))) return
     }
-    const bien = resultado(s.importarPlanilla(plan!), `${plural(listos, 'fila cargada', 'filas cargadas')}`)
+    const bien = resultado(s.importarPlanilla(plan!), `${plural(listos, plan!.recetas ? 'cambio cargado' : 'fila cargada', plan!.recetas ? 'cambios cargados' : 'filas cargadas')}`)
     s.cerrarEdicionPlano()
+    if (bien && sinStock.length && advertir) s.configurar({ stockCero: 'advertir' })
     if (bien) setPlan(undefined)
   }
   return (
@@ -59,14 +66,28 @@ function Excel() {
         <li>Cárgala. Verás qué va a cambiar antes de guardar.</li>
       </ol>
       <div className="grid gap-2 sm:grid-cols-2">
-        <Boton variante="borde" onClick={descargar}><FileDown size={20} /> Descargar planilla</Boton>
+        <Boton variante="borde" onClick={() => descargar('comanda-carta.xlsx', armarPlanilla(s))}><FileDown size={20} /> Descargar planilla</Boton>
         <Boton onClick={() => archivo.current?.click()}><FileUp size={20} /> Cargar planilla</Boton>
       </div>
+      {s.productos.length > 0 && (
+        <div className="mt-4 rounded-xl bg-suave p-3">
+          <h3 className="text-lg">Recetas y costos</h3>
+          <p className="mb-3 text-sm text-tinta2">Otra planilla, para anotar qué lleva cada producto y cuánto cuestan sus insumos. Así Comanda sabe cuánto deja cada venta. Llena las celdas amarillas y cárgala con el mismo botón de arriba, completa o por partes.</p>
+          <Boton variante="borde" className="w-full" onClick={() => descargar('comanda-recetas.xlsx', armarRecetas(s))}><FileDown size={20} /> Descargar recetas</Boton>
+        </div>
+      )}
       <input ref={archivo} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" aria-label="Planilla de Excel" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void abrir(f) }} />
       {plan && (
-        <Modal titulo="Revisa antes de cargar" ancho="max-w-2xl" onCerrar={() => setPlan(undefined)} pie={<Boton className="w-full" disabled={!listos} onClick={() => void cargar()}>{listos ? `Cargar ${plural(listos, 'fila', 'filas')}` : 'No hay nada que cargar'}</Boton>}>
+        <Modal titulo="Revisa antes de cargar" ancho="max-w-2xl" onCerrar={() => setPlan(undefined)} pie={<Boton className="w-full" disabled={!listos} onClick={() => void cargar()}>{listos ? `Cargar ${plan.recetas ? plural(listos, 'cambio', 'cambios') : plural(listos, 'fila', 'filas')}` : 'No hay nada que cargar'}</Boton>}>
           {plan.iguales > 0 && <p className="mb-3 text-tinta2">{plural(plan.iguales, 'fila queda igual', 'filas quedan igual')}.</p>}
           {!plan.filas.length && <p className="font-semibold">La planilla dice lo mismo que Comanda.</p>}
+          {sinStock.length > 0 && (
+            <div className="mb-4 rounded-xl border-2 border-peligro p-3">
+              <p className="font-semibold">{plural(sinStock.length, 'insumo quedará en 0', 'insumos quedarán en 0')}</p>
+              <p className="text-sm text-tinta2">Hoy Comanda bloquea la venta sin stock, así que no podrías vender los productos que los usan.</p>
+              <label className="mt-2 flex min-h-11 items-center gap-3 font-semibold"><input type="checkbox" className="size-5 shrink-0 accent-(--accion)" checked={advertir} onChange={(e) => setAdvertir(e.target.checked)} /> Permitir vender aunque falte stock</label>
+            </div>
+          )}
           <div className="space-y-5">
             {GRUPOS.map((g) => {
               const filas = plan.filas.filter((f) => f.tipo === g.tipo)

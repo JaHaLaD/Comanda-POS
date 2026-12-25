@@ -171,6 +171,22 @@ export const sliceAdmin = (set: Set, get: Get) => ({
         }
         if (i && stock !== undefined) moverStock(s, i.id, CENTRAL, stock - (i.stock[CENTRAL] ?? 0), 'Planilla de Excel')
       }
+      const insumoId = (nombre: string) => s.insumos.find((x) => normalizar(x.nombre).trim() === normalizar(nombre).trim())?.id
+      for (const r of plan.recetas ?? []) {
+        const p = s.productos.find((x) => x.id === r.productoId)
+        for (const { id, receta } of r.componentes) {
+          const c = p?.componentes.find((x) => x.id === id)
+          if (c) c.receta = receta.flatMap(({ insumo, ...x }) => { const i = insumoId(insumo); return i ? [{ insumoId: i, ...x }] : [] })
+        }
+        for (const { pasoId, opcionId, insumo, cantidad, medida } of r.opciones) {
+          const o = p?.pasos.find((x) => x.id === pasoId)?.opciones.find((x) => x.id === opcionId)
+          const i = insumoId(insumo)
+          if (!o || !i) continue
+          Object.assign(o, { insumoId: i, cantidad })
+          if (medida) o.medida = medida
+          else delete o.medida
+        }
+      }
       for (const { id, zona, ...c } of plan.mesas) {
         const definidos = Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined))
         const m = s.mesas.find((x) => x.id === id)

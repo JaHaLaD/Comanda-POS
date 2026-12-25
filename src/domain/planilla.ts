@@ -1,7 +1,7 @@
 import { normalizar } from '../lib/formato'
 import type { Celda, Hoja } from '../lib/xlsx'
 import { CENTRAL } from './stock'
-import type { Datos, Insumo, Mesa, Producto } from './types'
+import type { Datos, Insumo, ItemReceta, Mesa, Producto } from './types'
 
 /** Carta, inventario y mesas en un Excel: se descarga con lo que hay, se edita y se vuelve a cargar. Nunca borra. */
 
@@ -24,7 +24,7 @@ export function armarPlanilla(s: Datos): Hoja[] {
       ['Una celda vacía deja el dato como está. No cambies los títulos de la primera fila.'],
       [`Estación: ${s.estaciones.map((e) => e.nombre).join(', ')}. Se crean en Configuración → Estaciones de producción.`],
       ['Unidad: un (unidades), g (gramos) o ml (mililitros).'],
-      ['Tamaños, mayonesas, agregados y recetas se editan en Carta, dentro de Comanda. Esta planilla no los toca.'],
+      ['Tamaños, mayonesas y agregados se editan en Carta, dentro de Comanda. Las recetas y sus costos van en la «planilla de recetas», que se descarga aparte.'],
     ] },
     { nombre: 'Carta', anchos: [24, 42, 60, 12, 30, 10], filas: [CARTA, ...s.categorias.flatMap((c) => s.productos.filter((p) => p.categoriaId === c.id)).map((p): Celda[] => [
       nombre(s.categorias, p.categoriaId), p.nombre, p.descripcion ?? '', p.precio, estacionesDe(p, s), p.activo ? 'Sí' : 'No'])] },
@@ -33,27 +33,30 @@ export function armarPlanilla(s: Datos): Hoja[] {
   ]
 }
 
-export interface FilaPlan { hoja: 'Carta' | 'Inventario' | 'Mesas'; fila: number; nombre: string; tipo: 'nuevo' | 'cambia' | 'error'; detalle: string }
+export interface FilaPlan { hoja: 'Carta' | 'Inventario' | 'Mesas' | 'Insumos' | 'Porciones' | 'Recetas' | 'Opciones'; fila: number; nombre: string; tipo: 'nuevo' | 'cambia' | 'error' | 'falta'; detalle: string }
 type Campos<T> = Partial<T> & { nombre: string; id?: string }
+export type ConInsumo = Omit<ItemReceta, 'insumoId'> & { insumo: string }
 export interface Plan {
   filas: FilaPlan[]
   iguales: number
   productos: (Campos<Pick<Producto, 'descripcion' | 'precio' | 'activo'>> & { categoria?: string; estacionId?: string })[]
-  insumos: (Campos<Pick<Insumo, 'unidad' | 'costo' | 'minimo' | 'optimo' | 'rendimiento'>> & { stock?: number })[]
+  insumos: (Campos<Pick<Insumo, 'unidad' | 'costo' | 'minimo' | 'optimo' | 'rendimiento' | 'medidas'>> & { stock?: number })[]
   mesas: (Campos<Pick<Mesa, 'capacidad' | 'mesas'>> & { zona?: string })[]
+  /** De la planilla de recetas. Los insumos van por nombre: algunos se crean en la misma carga. */
+  recetas?: { productoId: string; componentes: { id: string; receta: ConInsumo[] }[]; opciones: ({ pasoId: string; opcionId: string } & ConInsumo)[] }[]
 }
 
-const texto = (c: Celda | undefined) => (c === null || c === undefined ? '' : String(c).replace(/\s+/g, ' ').trim())
-const clave = (t: string) => normalizar(t).replace(/\s+/g, ' ').trim()
+export const texto = (c: Celda | undefined) => (c === null || c === undefined ? '' : String(c).replace(/\s+/g, ' ').trim())
+export const clave = (t: string) => normalizar(t).replace(/\s+/g, ' ').trim()
 /** undefined = vacía; NaN = no es un número. «$5.300» y «5,300» son cinco mil trescientos. */
-function numero(c: Celda | undefined): number | undefined {
+export function numero(c: Celda | undefined): number | undefined {
   if (typeof c === 'number') return c
   const t = texto(c).replace(/[$\s]/g, '')
   if (!t) return undefined
   if (/^\d{1,3}([.,]\d{3})+$/.test(t)) return Number(t.replace(/[.,]/g, ''))
   return /^\d+([.,]\d+)?$/.test(t) ? Number(t.replace(',', '.')) : NaN
 }
-const UNIDADES: Record<string, Insumo['unidad']> = { un: 'un', unidad: 'un', unidades: 'un', u: 'un', g: 'g', gr: 'g', gramo: 'g', gramos: 'g', ml: 'ml', mililitro: 'ml', mililitros: 'ml' }
+export const UNIDADES: Record<string, Insumo['unidad']> = { un: 'un', unidad: 'un', unidades: 'un', u: 'un', g: 'g', gr: 'g', gramo: 'g', gramos: 'g', ml: 'ml', mililitro: 'ml', mililitros: 'ml' }
 
 export function revisarPlanilla(hojas: Hoja[], s: Datos): Plan | { error: string } {
   const plan: Plan = { filas: [], iguales: 0, productos: [], insumos: [], mesas: [] }
