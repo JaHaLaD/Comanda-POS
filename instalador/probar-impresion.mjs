@@ -13,12 +13,12 @@ try {
     pagina = await fetch('http://127.0.0.1:9333/json').then((r) => r.json()).then((l) => l.find((x) => x.type === 'page' && x.url.includes('localhost:7080'))).catch(() => undefined)
   }
   if (!pagina) throw new Error('Edge no abrió Comanda')
-  await espera(2000)
   const ws = new WebSocket(pagina.webSocketDebuggerUrl)
   await new Promise((r) => { ws.onopen = r })
   const pedir = (id, expression) => new Promise((r) => { ws.addEventListener('message', (e) => { const x = JSON.parse(e.data); if (x.id === id) r(x.result.result.value) }); ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression } })) })
-  const texto = await pedir(1, 'document.body.innerText')
-  if (!/Comanda/.test(texto)) throw new Error(`La app no se ve: ${texto}`)
+  let texto = ''
+  for (let i = 0; i < 40 && !/Comanda/.test(texto); i++) { await espera(500); texto = await pedir(100 + i, 'document.body?.innerText ?? ""') }
+  if (!/Comanda/.test(texto)) throw new Error(`La app no se ve: ${await pedir(3, 'location.href + document.readyState + document.documentElement.outerHTML.slice(0, 1500)')}`)
   console.log('ok · Edge abre Comanda')
   void pedir(2, 'window.print()')
   for (let i = 0; i < 40 && !(existsSync(papel) && statSync(papel).size > 1000); i++) await espera(500)
