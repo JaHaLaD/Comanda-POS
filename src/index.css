@@ -29,6 +29,15 @@
   --cuenta-tx: #ffffff;
   --reservada: #7a35c2;
   --reservada-tx: #ffffff;
+  /* Gráficos: un solo tono; en el mapa de calor, de casi nada a mucho. */
+  --dato: #257de0;
+  --calor-1: #cce3fd;
+  --calor-2: #9dc8f7;
+  --calor-3: #6aabf1;
+  --calor-4: #338ced;
+  --calor-5: #2370cd;
+  --calor-6: #1757ac;
+  --calor-7: #0e3d7e;
   color-scheme: light;
 }
 .dark {
@@ -47,6 +56,14 @@
   --libre-borde: #2f9e57;
   --cuenta: #2f6fe0;
   --reservada: #8b48d3;
+  --dato: #338ced;
+  --calor-1: #0e3d7e;
+  --calor-2: #1757ac;
+  --calor-3: #2370cd;
+  --calor-4: #338ced;
+  --calor-5: #6aabf1;
+  --calor-6: #9dc8f7;
+  --calor-7: #cce3fd;
   color-scheme: dark;
 }
 

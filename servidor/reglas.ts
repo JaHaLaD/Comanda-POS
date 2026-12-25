@@ -24,7 +24,7 @@ const YA_ENVIADO = 'Otra persona ya había enviado, anulado o quitado ese produc
 const FIJOS = ['precioLista', 'precioUnit', 'nombre', 'productoId', 'mods', 'promo']
 const POR_TABLA: Partial<Record<string, Permiso[]>> = {
   config: ['configurar'], estaciones: ['configurar'], categorias: ['carta', 'configurar'], productos: ['carta', 'configurar'], promociones: ['promos', 'carta', 'configurar'],
-  reservas: ['reservas', 'mesas'], compras: ['inventario', 'configurar'], cajas: ['caja'], cierres: ['caja'], salidas: ['cobrar', 'reparto'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
+  reservas: ['reservas', 'mesas'], compras: ['inventario', 'configurar'], cajas: ['caja'], cierres: ['caja'], salidas: ['cobrar', 'reparto'], dias: ['caja', 'configurar'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
   comandas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'produccion', 'configurar'],
 }
 
@@ -105,6 +105,12 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
       const v = c.v as Objeto
       exigir(entera && c.op === 'alta' && !x.leer(c.t, c.id), 'Un reporte de cierre no se puede modificar.')
       exigir(v.usuarioId === x.yo && Array.isArray(v.arqueos) && m.cambios.some((o) => o.t === 'cajas' && o.op === 'poner' && campo(o) === 'cerradaEn'), 'El reporte solo se crea al cerrar una caja.')
+    }
+    if (c.t === 'dias') {
+      const v = (entera ? c.v : { [k!]: c.v }) as Objeto
+      exigir(/^\d{4}-\d{2}-\d{2}$/.test(c.id) && c.op !== 'baja' && (entera || ['clima', 'temperatura', 'feriado', 'eventos', 'usuarioId'].includes(k!)), 'El contexto del día no es válido.')
+      exigir((v.clima === undefined || ['despejado', 'nublado', 'lluvia', 'viento'].includes(v.clima)) && (v.temperatura === undefined || Number.isFinite(v.temperatura)) && (v.feriado === undefined || typeof v.feriado === 'boolean')
+        && (v.eventos === undefined ? !entera : Array.isArray(v.eventos) && v.eventos.length <= 8 && v.eventos.every((t: unknown) => typeof t === 'string' && t.length <= 40)), 'El contexto del día no es válido.')
     }
     if (c.t === 'salidas') {
       const s = x.leer(c.t, c.id)?.datos as Salida | undefined

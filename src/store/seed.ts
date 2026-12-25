@@ -255,7 +255,7 @@ export function datosDePrueba(ahora = new Date()): Datos {
       { id: 'alcohol', nombre: 'Barra Alcohol' }, { id: 'sin_alcohol', nombre: 'Barra Sin Alcohol' },
       { id: 'caliente', nombre: 'Cocina Caliente' }, { id: 'fria', nombre: 'Cocina Fría' }, { id: 'pasteleria', nombre: 'Pastelería' },
     ],
-    insumos, movimientosStock: [], compras: [], cierres: [], salidas: [],
+    insumos, movimientosStock: [], compras: [], cierres: [], salidas: [], dias: [],
     categorias: [
       ['cervezas', 'Cervezas'], ['cocteles', 'Cócteles'], ['combos', 'Combos'], ['bebidas', 'Bebidas'], ['cafeteria', 'Cafetería'],
       ['picar', 'Para picar'], ['sandwich', 'Sándwiches'], ['fondos', 'Fondos'], ['ensaladas', 'Ensaladas'], ['postres', 'Postres'],

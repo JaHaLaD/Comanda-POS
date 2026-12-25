@@ -1,10 +1,11 @@
 import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { backup, DatabaseSync } from 'node:sqlite'
 import { aplicarEn, TABLAS, type Cambio, type Fila, type Movimiento } from '../src/domain/movimientos'
+import { acumular, type Estadisticas } from '../src/domain/estadisticas'
 import { puede } from '../src/domain/permisos'
 import { fichaDe, olvidar, olvidarComanda, type FichaCliente } from '../src/domain/reparto'
 import { Rechazo, revisar } from './reglas'
-import type { Autorizacion, Comanda, Cuenta, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario } from '../src/domain/types'
+import type { Autorizacion, Comanda, Config, Cuenta, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario } from '../src/domain/types'
 
 /**
  * Los datos y las reglas del local. No sabe de red: eso está en http.ts. Todo lo que llega de un equipo se trata como
@@ -28,7 +29,7 @@ const COMPARTIDAS = new Set<string>(Object.values(TABLAS))
 const CON_ORDEN = new Set(['estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas'])
 
 /** Lo que se vende u ocurre en el día a día; el resto es la configuración del local. */
-const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras', 'cierres', 'salidas')"
+const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras', 'cierres', 'salidas', 'dias')"
 
 const huella = (x: string) => createHash('sha256').update(x).digest('hex')
 const texto = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice(0, max) : '')
@@ -412,6 +413,26 @@ export function abrirLocal(archivo: string) {
       if (!autorizado(yo, 'pedidos')) return { error: 'Tu perfil no puede ver clientes.' }
       return { ficha: fichaDe(cuentasDe(p.p_clave, 60)) }
     },
+    /** De a páginas y soltando el turno entre una y otra: un año de ventas no puede dejar esperando a la cocina. */
+    estadisticas: async (equipo: Equipo, p: Objeto): Promise<{ datos: Estadisticas } | Falla> => {
+      const yo = quien(equipo, p.p_token)
+      if (!yo) return SIN_SESION
+      if (!autorizado(yo, 'configurar')) return { error: 'Solo quien administra el local puede ver las estadísticas.' }
+      const fecha = (x: unknown) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && Number.isFinite(Date.parse(x))
+      if (!fecha(p.p_desde) || !fecha(p.p_hasta) || p.p_desde > p.p_hasta || Date.parse(p.p_hasta) - Date.parse(p.p_desde) > 366 * DIA) return { error: 'Elige un período de hasta un año.' }
+      const a = acumular({
+        config: lista<Config>('config')[0], dias: lista('dias'), productos: lista('productos'), categorias: lista('categorias'), insumos: lista('insumos'), mesas: lista('mesas'), zonas: lista('zonas'),
+      }, p.p_desde, p.p_hasta)
+      // La jornada puede terminar de madrugada y la hora se guarda en UTC: se toma margen y después se filtra por jornada.
+      const [desde, hasta] = [new Date(Date.parse(p.p_desde) - 2 * DIA).toISOString(), new Date(Date.parse(p.p_hasta) + 3 * DIA).toISOString()]
+      for (let ultima = ''; ;) {
+        const fs = todos<{ id: string; datos: string }>("select id, datos from filas where t = 'cuentas' and borrado = 0 and id > ? and json_extract(datos, '$.cerradaEn') between ? and ? order by id limit 200", ultima, desde, hasta)
+        for (const f of fs) a.sumar(JSON.parse(f.datos) as Cuenta)
+        if (fs.length < 200) return { datos: a.resultado() }
+        ultima = fs[fs.length - 1].id
+        await new Promise((r) => setImmediate(r))
+      }
+    },
     /** Deja las ventas y quita nombre, teléfono y dirección. Los respaldos anteriores los conservan hasta que se renuevan. */
     borrar_cliente: (equipo: Equipo, p: Objeto): { ok: true } | Falla => juntos(() => {
       const yo = quien(equipo, p.p_token)
@@ -690,5 +711,5 @@ const rutaValida = (r: unknown): boolean =>
 /** Lo único que un equipo puede pedir. */
 export const FUNCIONES = [
   'crear_local', 'leer_equipo', 'iniciar_turno', 'cerrar_sesion', 'autorizar_accion', 'guardar_usuario', 'guardar_perfil', 'sincronizar',
-  'buscar_cliente', 'borrar_cliente', 'registro_listar', 'registro_visto', 'equipos_listar', 'equipos_codigo', 'equipos_anular',
+  'buscar_cliente', 'borrar_cliente', 'estadisticas', 'registro_listar', 'registro_visto', 'equipos_listar', 'equipos_codigo', 'equipos_anular',
 ] as const

@@ -2,6 +2,7 @@ import { Printer } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { cobrosTardios, NOMBRE_CANAL, NOMBRE_METODO, textoCierre, venceEn, verDiferencia, verJornada } from '../../domain/cierre'
+import { verContexto } from '../../domain/dias'
 import type { Cierre } from '../../domain/types'
 import { clp, fechaHora, plural } from '../../lib/formato'
 import { useStore } from '../../store'
@@ -19,6 +20,7 @@ export function ReporteCierre({ cierre: c, onCerrar }: { cierre: Cierre; onCerra
         pie={<div className="flex gap-2"><Boton variante="borde" className="flex-1" onClick={() => window.print()}><Printer size={20} /> Imprimir</Boton><Boton className="flex-1" onClick={onCerrar}>Listo</Boton></div>}
       >
         <div className="space-y-6">
+          {c.contexto && verContexto(c.contexto) && <p className="rounded-xl bg-suave p-3 font-semibold">{verContexto(c.contexto)}</p>}
           {tardios > 0 && <p role="status" className="rounded-xl border-2 border-peligro p-3 font-semibold">Después de este cierre llegaron cobros por {clp(tardios)} de un equipo que estaba sin conexión. No están en el reporte.</p>}
           {c.arqueos.map((a, n) => {
             const dif = a.contado - a.esperado

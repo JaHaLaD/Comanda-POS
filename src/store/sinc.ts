@@ -7,7 +7,7 @@ export type Poner = (parcial: Partial<Base>) => void
 
 /** Deja carta, mesas, inventario y configuración; quita lo vendido. */
 export const sinVentas = (s: Base): Partial<Base> => ({
-  cuentas: [], comandas: [], cajas: [], cierres: [], salidas: [], reservas: [], turnos: s.turnos.filter((t) => !t.fin), autorizaciones: [], movimientosStock: [], compras: [],
+  cuentas: [], comandas: [], cajas: [], cierres: [], salidas: [], dias: [], reservas: [], turnos: s.turnos.filter((t) => !t.fin), autorizaciones: [], movimientosStock: [], compras: [],
   mesas: s.mesas.map(({ unionTemporal, unidaA, ...m }) => (unidaA && !unionTemporal ? { ...m, unidaA } : m)),
   contadores: { cuenta: 0, comanda: 0 },
 })

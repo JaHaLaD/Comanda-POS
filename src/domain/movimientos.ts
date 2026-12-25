@@ -36,7 +36,7 @@ export interface Fila {
 export const TABLAS = {
   config: 'config', turnos: 'turnos', autorizaciones: 'autorizaciones', estaciones: 'estaciones', insumos: 'insumos',
   movimientosStock: 'movimientos_stock', categorias: 'categorias', productos: 'productos', promociones: 'promociones', zonas: 'zonas',
-  compras: 'compras', cierres: 'cierres', salidas: 'salidas',
+  compras: 'compras', cierres: 'cierres', salidas: 'salidas', dias: 'dias',
   mesas: 'mesas', reservas: 'reservas', comandas: 'comandas', cuentas: 'cuentas', cajas: 'cajas',
 } as const satisfies Partial<Record<keyof Datos, string>>
 type Clave = keyof typeof TABLAS
@@ -229,7 +229,7 @@ export function describir(m: Movimiento): string {
   const c = m.cambios.find((x) => x.t === 'cuentas') ?? m.cambios[0]
   const nombres: Record<string, string> = {
     cuentas: 'una cuenta', comandas: 'una comanda', config: 'la configuración', insumos: 'el inventario', productos: 'la carta', categorias: 'la carta',
-    promociones: 'las promociones', mesas: 'el plano', zonas: 'el plano', reservas: 'una reserva', cajas: 'la caja', autorizaciones: 'una autorización', estaciones: 'las estaciones', compras: 'una compra', cierres: 'un cierre', salidas: 'una salida de reparto',
+    promociones: 'las promociones', mesas: 'el plano', zonas: 'el plano', reservas: 'una reserva', cajas: 'la caja', autorizaciones: 'una autorización', estaciones: 'las estaciones', compras: 'una compra', cierres: 'un cierre', salidas: 'una salida de reparto', dias: 'el contexto del día',
   }
   if (c?.t === 'cuentas' && c.ruta?.[0] === 'estado') return 'Cierre de una cuenta'
   return `Cambio en ${nombres[c?.t] ?? 'los datos'}`

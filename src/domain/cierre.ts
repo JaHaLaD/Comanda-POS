@@ -1,5 +1,6 @@
 import { desglose, envioDe, totalLinea } from './cuenta'
 import { repartir } from './dinero'
+import { contextoDe, verClima } from './dias'
 import { alertasDe, fechaLocal, lotes, verCantidad } from './insumos'
 import { ANCHO, centrar, conSangria, cortar } from './ticket'
 import { jornadaDe } from './tiempo'
@@ -116,6 +117,7 @@ export function armarCierre(d: Datos, o: { id: string; cajaId: string; usuarioId
     descuentos: total(vendidas, (l) => { const x = desglose(l); return x.item + x.cuenta + x.personal }),
     anulados: { cantidad: total(anuladas, (l) => l.cantidad), monto: total(anuladas, (l) => l.cantidad * l.precioUnit) },
     ...(envios && { envios }), ...(porRepartidor.length && { repartidores: porRepartidor }), ...(apps.length && { apps }),
+    contexto: contextoDe(jornada, d.dias.find((x) => x.id === jornada)),
     productos: productosDe(cuentas, d), inventario: inventarioDe(d, fechaLocal(o.ahora)),
   }
 }
@@ -149,6 +151,9 @@ export function textoCierre(c: Cierre): string {
     ...titulo(c.alcance === 'jornada' ? 'CIERRE DE LA JORNADA' : 'CIERRE DE CAJA'),
     ...cortar(c.local, ANCHO).map(centrar), ...cortar(verJornada(c.jornada), ANCHO).map(centrar),
     ...cortar(`Emitido ${fechaHora(c.fecha)}`, ANCHO), ...cortar(`Responsable: ${c.responsable}`, ANCHO),
+    ...(c.contexto && verClima(c.contexto) ? cortar(`Clima: ${verClima(c.contexto)}`, ANCHO) : []),
+    ...(c.contexto?.feriado || c.contexto?.pago ? cortar(`Fecha: ${[c.contexto.feriado && (c.contexto.feriado === 'Feriado' ? 'feriado' : `feriado (${c.contexto.feriado})`), c.contexto.pago?.toLowerCase()].filter(Boolean).join(', ')}`, ANCHO) : []),
+    ...(c.contexto?.eventos.length ? cortar(`Eventos: ${c.contexto.eventos.join(', ')}`, ANCHO) : []),
     fina, ...fila('VENTAS', c.ventas), ...fila('PROPINAS', c.propina), `Cuentas cerradas: ${c.cuentas}`,
     ...(c.descuentos ? fila('Descuentos dados', c.descuentos) : []), ...(c.anulados.cantidad ? fila(`Anulados (${c.anulados.cantidad})`, c.anulados.monto) : []),
     ...c.arqueos.flatMap((a, n) => [

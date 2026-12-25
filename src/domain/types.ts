@@ -536,6 +536,7 @@ export interface Cierre {
   envios?: number
   repartidores?: { nombre: string; entregas: number; efectivo: number; pago: number; diferencia: number }[]
   apps?: { nombre: string; pedidos: number; bruto: number; comision: number }[]
+  contexto?: Contexto
   inventario: { insumos: number; bajos: PorReponer[]; criticos: PorReponer[]; porVencer: { nombre: string; cantidad: string; vence: string; dias: number }[] }
 }
 
@@ -591,6 +592,25 @@ export interface Compra {
   agotadas?: string[]
 }
 
+export type Clima = 'despejado' | 'nublado' | 'lluvia' | 'viento'
+/** Lo que se anota de una jornada; «id» es su fecha, AAAA-MM-DD. */
+export interface Dia {
+  id: string
+  clima?: Clima
+  temperatura?: number
+  /** Solo si se corrigió a mano lo que dice el calendario. */
+  feriado?: boolean
+  eventos: string[]
+  usuarioId: string
+}
+export interface Contexto {
+  clima?: Clima
+  temperatura?: number
+  feriado?: string
+  pago?: string
+  eventos: string[]
+}
+
 /** Todo lo que se persiste. Cada arreglo es una tabla del servidor. */
 export interface Datos {
   config: Config
@@ -614,6 +634,7 @@ export interface Datos {
   cajas: Caja[]
   cierres: Cierre[]
   salidas: Salida[]
+  dias: Dia[]
   contadores: { cuenta: number; comanda: number }
   vistaMesas: Record<string, 'cuadricula' | 'plano'>
 }

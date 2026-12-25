@@ -13,6 +13,7 @@ import { avisar, confirmar, resultado } from '../../ui/avisos'
 import { ir, useAhora } from '../../ui/hooks'
 import { Boton, BotonIcono, Campo, CampoNumero, Modal, Pagina, Panel, Vacio } from '../../ui/kit'
 import { Comprobante } from '../cobro/Comprobante'
+import { ContextoDia, useDia } from './ContextoDia'
 import { ReporteCierre } from './Cierre'
 
 const sumaPor = <K extends string>(xs: { k: K; n: number }[]) => {
@@ -183,12 +184,13 @@ function DialogoCaja({ tipo, onCerrar, onReporte }: { tipo: keyof typeof TEXTOS;
   const [titulo, etiqueta, accion] = TEXTOS[tipo]
   const mueve = tipo === 'retiro' || tipo === 'ingreso'
   const caja = cajaAbierta(s)
+  const [dia, setDia] = useDia(jornadaDe(new Date(caja?.abiertaEn ?? Date.now()), s.config.horaCorte))
   const seguir = async () => {
     let e: string | undefined
     if (tipo === 'abrir') e = s.abrirCaja(monto)
     else if (tipo === 'cerrar') {
       if (!(await confirmar({ titulo: `¿Contaste ${clp(monto)}?`, detalle: 'Al cerrar se ve la diferencia y el monto ya no se puede corregir.', accion: 'Sí, cerrar caja' }))) return
-      e = s.cerrarCaja(monto)
+      e = s.guardarDia(dia) ?? s.cerrarCaja(monto)
     }
     else if (tipo === 'ingreso') e = s.moverEfectivo('ingreso', monto, motivo)
     else {
@@ -208,6 +210,7 @@ function DialogoCaja({ tipo, onCerrar, onReporte }: { tipo: keyof typeof TEXTOS;
       <div className="space-y-4">
         <CampoNumero etiqueta={etiqueta} valor={monto} onValor={setMonto} />
         {mueve && <Campo etiqueta="Motivo" value={motivo} maxLength={80} onChange={(e) => setMotivo(e.target.value)} placeholder={tipo === 'retiro' ? 'Ej. pago a proveedor de hielo' : 'Ej. sencillo para vuelto'} />}
+        {tipo === 'cerrar' && <section className="border-t border-linea pt-4"><h3 className="text-lg font-extrabold">¿Cómo estuvo el día?</h3><p className="mb-3 text-sm text-tinta2">Queda en el reporte y sirve para las estadísticas.</p><ContextoDia dia={dia} onDia={setDia} /></section>}
       </div>
     </Modal>
   )

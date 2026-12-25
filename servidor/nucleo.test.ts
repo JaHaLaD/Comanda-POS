@@ -2,6 +2,8 @@
 /** Varios equipos reales (el store de la app) contra Comanda Servidor. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cargaInicial } from '../src/domain/movimientos'
+import { totalCuenta } from '../src/domain/cuenta'
+import { jornadaDe } from '../src/domain/tiempo'
 import { sinVentas } from '../src/store/sinc'
 import type { Datos } from '../src/domain/types'
 import { abrirLocal, type Equipo, type Local } from './nucleo'
@@ -45,7 +47,7 @@ function sinc(t: Tienda, pierde = false): R['rechazos'] {
     if (!r.mas && !s().sinc.cola.length) return rechazos
   }
 }
-const COMPARTIDO: (keyof Datos)[] = ['config', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'cierres', 'salidas']
+const COMPARTIDO: (keyof Datos)[] = ['config', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'cierres', 'salidas', 'dias']
 const foto = (t: Tienda) => JSON.parse(JSON.stringify(Object.fromEntries(COMPARTIDO.map((k) => {
   const x = t.getState()[k]
   // Se comparan sin orden; las listas, por id.
@@ -453,5 +455,41 @@ describe('sincronizar con el servidor del local', () => {
     expect('registro' in r && r.registro.filter((x) => x.tipo === 'cambio_rechazado').length).toBeGreaterThan(10)
     sinc(b)
     expect(cuenta(b, id)).toMatchObject({ estado: 'abierta', pagos: [], lineas: [{ estado: 'comandada', cantidad: 1, descuento: 100, precioUnit: l.precioUnit }] })
+  })
+
+  it('el contexto del día se comparte y las estadísticas solo las ve quien administra', async () => {
+    const entrar = (id: string, pin: string) => (local.iniciar_turno(EA, { p_usuario: id, p_pin: pin }) as { token: string }).token
+    const token = entrar('#01', '739182')
+    local.guardar_usuario(EA, { p_token: token, p_usuario: a.getState().usuarios.find((x) => x.id === '#04')!, p_pin: '482915' })
+    const diego = entrar('#04', '482915')
+    const hoy = jornadaDe(new Date(), a.getState().config.horaCorte)
+    // Dos equipos anotan el mismo día a la vez, sin verse: queda uno y ambos lo ven igual.
+    expect(a.getState().guardarDia({ id: hoy, clima: 'lluvia', temperatura: 9, eventos: ['Partido'] })).toBeUndefined()
+    b.getState().guardarDia({ id: hoy, clima: 'nublado', eventos: [] })
+    expect([...sinc(a), ...sinc(b)]).toEqual([]); sinc(a); sinc(b)
+    iguales(a, b)
+    b.getState().guardarDia({ id: hoy, clima: 'viento', eventos: ['Partido', 'Show'] })
+    expect(sinc(b)).toEqual([]); sinc(a)
+    expect(a.getState().dias[0]).toMatchObject({ clima: 'viento', eventos: ['Partido', 'Show'] })
+    expect(a.getState().dias[0].temperatura).toBeUndefined()
+
+    const id = abrir(a, 'm-1'); pedir(a, id); a.getState().enviarComanda(id)
+    const total = totalCuenta(cuenta(a, id))
+    pagar(a, id); a.getState().cerrarCuenta(id)
+    expect(cuenta(a, id).estado).toBe('cerrada')
+    sinc(a)
+    const pedirlas = (t: string, x: object = {}) => local.estadisticas(EA, { p_token: t, p_desde: hoy, p_hasta: hoy, ...x })
+    expect(await pedirlas(diego)).toHaveProperty('error')
+    expect(await pedirlas('falso')).toHaveProperty('codigo', 'sesion')
+    for (const x of [{ p_desde: "x' or 1=1" }, { p_desde: '2020-01-01' }, { p_hasta: '2020-01-01' }]) expect(await pedirlas(token, x)).toHaveProperty('error')
+    const r = await pedirlas(token)
+    if ('error' in r) throw new Error(r.error)
+    expect(r.datos.dias).toEqual([expect.objectContaining({ jornada: hoy, ventas: total, clima: 'viento' })])
+
+    const mov = (usuarioId: string, cambio: object) => enviar(EA, [{ id: Math.random().toString(), fecha: 'x', usuarioId, cambios: [{ t: 'dias', id: hoy, ...cambio }] }], 1e12).rechazos[0]?.motivo
+    expect(mov('#04', { op: 'poner', ruta: ['clima'], v: 'lluvia' })).toMatch(/permiso/)
+    expect(mov('#01', { op: 'poner', ruta: ['clima'], v: '<b>' })).toMatch(/no es válido/)
+    expect(mov('#01', { op: 'baja' })).toMatch(/no es válido/)
+    expect(mov('#01', { id: 'cualquiera', op: 'alta', v: { eventos: [] } })).toMatch(/no es válido/)
   })
 })

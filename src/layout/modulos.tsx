@@ -1,5 +1,5 @@
 import {
-  BadgePercent, Bike, CalendarClock, ChefHat, ClipboardList, LayoutGrid, Package, ReceiptText, Settings, ShieldCheck, Truck, Users, Wallet, Zap, type LucideIcon,
+  BadgePercent, BarChart3, Bike, CalendarClock, ChefHat, ClipboardList, LayoutGrid, Package, ReceiptText, Settings, ShieldCheck, Truck, Users, Wallet, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { ComponentType } from 'react'
 import type { Config, Permiso } from '../domain/types'
@@ -10,6 +10,7 @@ import { Configuracion } from '../features/admin/Configuracion'
 import { Equipo } from '../features/admin/Equipo'
 import { Inventario } from '../features/admin/Inventario'
 import { Promociones } from '../features/admin/Promociones'
+import { Estadisticas } from '../features/estadisticas/Estadisticas'
 import { CajaVista } from '../features/caja/CajaVista'
 import { Mesas } from '../features/mesas/Mesas'
 import { Entregas } from '../features/reparto/Entregas'
@@ -40,6 +41,7 @@ export const MODULOS: Modulo[] = [
   { id: 'promos', nombre: 'Promociones', Icono: BadgePercent, permiso: 'promos', Vista: Promociones },
   { id: 'inventario', nombre: 'Inventario', Icono: Package, permiso: 'inventario', Vista: Inventario },
   { id: 'compras', nombre: 'Compras', Icono: ReceiptText, permiso: 'inventario', Vista: Compras },
+  { id: 'estadisticas', nombre: 'Estadísticas', Icono: BarChart3, permiso: 'configurar', Vista: Estadisticas },
   { id: 'equipo', nombre: 'Equipo', Icono: Users, permiso: 'equipo', Vista: Equipo },
   { id: 'auditoria', nombre: 'Autorizaciones', Icono: ShieldCheck, permiso: 'auditoria', Vista: Auditoria },
   { id: 'configuracion', nombre: 'Configuración', Icono: Settings, permiso: 'configurar', Vista: Configuracion },

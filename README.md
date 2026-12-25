@@ -112,6 +112,7 @@ npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender
 - **Reparto.** La columna de cada pedido sale de lo que marca cocina. Al despachar se crea una salida con el vuelto que lleva el repartidor; al rendir se cobran los pedidos entregados y el servidor comprueba que lo pagado calce. El envío va aparte del consumo.
 - **Apps externas.** Se anotan a mano. Suman a la venta con el medio «App externa» y nunca al efectivo.
 - **Clientes.** No hay agenda: la ficha sale de sus pedidos, se pide al servidor de a un teléfono y exige permiso. Se puede borrar en Configuración → Delivery, retiro y apps; los respaldos anteriores la conservan hasta reemplazarse.
+- **Estadísticas.** Las suma el servidor cuenta por cuenta (`src/domain/estadisticas.ts`) y solo las recibe quien puede configurar. El contexto de cada jornada (`dias`: clima, temperatura, eventos) se anota al cerrar la caja o después; feriados de Chile y quincena salen de la fecha. El margen es sin IVA, con el costo guardado en cada venta y la comisión de la app descontada.
 - **Historial.** Los equipos guardan 8 días de cuentas cerradas y 31 de cajas, reportes de cierre y autorizaciones; el resto queda en el servidor.
 
 ## Límites de esta fase

@@ -159,7 +159,7 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
     // Una venta de verdad que quedó pendiente no puede entrar en la práctica, ni al revés.
     if (nombre !== 'crear_local' && !(nombre === 'leer_equipo' && p.p_local === undefined) && p.p_local !== ahora.estado().local)
       return responder(r, 409, { error: 'Este equipo tiene los datos de otro momento. Se actualiza solo; si no, recarga la página.', codigo: 'local' })
-    const x = ahora[nombre](equipo, p) as object
+    const x = await ahora[nombre](equipo, p) as object
     responder(r, 200, x)
     if (nombre === 'equipos_anular' && 'ok' in x) for (const [v, id] of vivos) if (id === p.p_id) v.end()
     anunciar()
