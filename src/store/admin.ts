@@ -4,7 +4,7 @@ import type { Plan } from '../domain/planilla'
 import { conPlantilla, type IdPlantilla } from '../domain/plantillas'
 import { CENTRAL, migrarBodegas } from '../domain/stock'
 import type { Tiempos } from '../domain/tiempos'
-import type { Categoria, Config, Datos, Insumo, Producto, Promocion } from '../domain/types'
+import type { Categoria, Config, Datos, Insumo, ItemReceta, Producto, Promocion } from '../domain/types'
 import { normalizar } from '../lib/formato'
 import { uid } from '../lib/id'
 import { vinculado } from './almacen'
@@ -115,7 +115,24 @@ export const sliceAdmin = (set: Set, get: Get) => ({
 
   guardarInsumo(i: Omit<Insumo, 'id' | 'stock'> & { id?: string }): Fallo {
     if (!i.nombre.trim()) return 'Escribe el nombre del insumo.'
+    if (get().insumos.some((x) => x.id !== i.id && normalizar(x.nombre).trim() === normalizar(i.nombre).trim())) return 'Ya existe un insumo con ese nombre.'
+    if (i.rendimiento !== undefined && !(i.rendimiento >= 1 && i.rendimiento <= 100)) return 'El rendimiento debe estar entre 1 y 100%.'
+    if (i.medidas?.some((m) => !m.nombre.trim() || !(m.cantidad > 0))) return 'Cada medida necesita nombre y cantidad.'
+    // Las recetas escritas en esa medida siguen el cambio: «2 cucharadas» pasa a pesar lo nuevo.
+    const usa = (r: { insumoId?: string; medida?: ItemReceta['medida'] }) => !!r.medida && r.insumoId === i.id
+    const veces = (r: { cantidad?: number; medida?: ItemReceta['medida'] }) => {
+      const m = i.medidas?.find((x) => x.id === r.medida!.id)
+      if (m) r.cantidad = Math.round(r.medida!.veces * m.cantidad * 1000) / 1000
+      else delete r.medida
+    }
+    const cambia = get().productos.some((p) => [...p.componentes.flatMap((c) => c.receta), ...p.pasos.flatMap((x) => x.opciones)].some((r) => usa(r) && (r.cantidad ?? 0) !== (r.medida!.veces * (i.medidas?.find((m) => m.id === r.medida!.id)?.cantidad ?? NaN))))
+    const yo = get().usuarios.find((u) => u.id === get().usuarioId)
+    if (cambia && !get().perfiles.find((p) => p.id === yo?.perfilId)?.permisos.includes('carta')) return 'Esa medida se usa en recetas: pide a alguien con permiso de Carta que la cambie.'
     set((s) => {
+      for (const p of s.productos) {
+        for (const c of p.componentes) for (const r of c.receta) if (usa(r)) veces(r)
+        for (const x of p.pasos) for (const o of x.opciones) if (usa(o)) veces(o)
+      }
       const previo = s.insumos.find((x) => x.id === i.id)
       guardarEn(s.insumos, { ...i, id: i.id ?? uid(), stock: previo?.stock ?? { [CENTRAL]: 0 } })
     })

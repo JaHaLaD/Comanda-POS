@@ -1,16 +1,27 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { readFileSync } from 'node:fs'
+import { defineConfig, type Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+
+/** pdf.js pide estos dos por nombre al abrir facturas escaneadas. */
+const paraPdf = (): Plugin => ({
+  name: 'para-pdf',
+  generateBundle() {
+    for (const f of ['jbig2_nowasm_fallback.js', 'openjpeg_nowasm_fallback.js']) this.emitFile({ type: 'asset', fileName: `pdf/${f}`, source: readFileSync(`node_modules/pdfjs-dist/wasm/${f}`) })
+  },
+})
 
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
+    paraPdf(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icono.svg', 'apple-touch-icon.png'],
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] },
+      // El lector de PDF pesa 2 MB y solo se usa en Compras: se baja cuando hace falta.
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['pdf/**', 'assets/pdf*'] },
       manifest: {
         name: 'Comanda · POS gastronómico',
         short_name: 'Comanda',

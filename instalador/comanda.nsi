@@ -84,12 +84,14 @@ Section "Comanda (necesario)"
   SetOverwrite on
   SetOutPath "$INSTDIR"
   RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\lector"
   File "${ARCHIVOS}\node.exe"
   File "${ARCHIVOS}\LICENCIA-node.txt"
   File "${ARCHIVOS}\servidor.mjs"
   File "${ARCHIVOS}\Comanda.exe"
   File "${ARCHIVOS}\tarea.xml"
   File /r "${ARCHIVOS}\app"
+  File /r "${ARCHIVOS}\lector"
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
 
   ; Los datos solo los abren Windows, un administrador y el servidor (cuenta sin privilegios LOCAL SERVICE).

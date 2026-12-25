@@ -23,6 +23,10 @@ export interface Config {
   puestosExtraUnion?: number
   /** Frases listas para las notas a estación. Sin definir, se usan las de fábrica (domain/notas.ts). */
   frasesEstacion?: string[]
+  /** Inventario (domain/insumos.ts): diferencia aceptable al contar, desde qué % del mínimo es crítico y días de aviso antes de vencer. */
+  toleranciaConteo?: number
+  stockCriticoPct?: number
+  diasVencimiento?: number
   /** Permite cambiar de perfil desde el encabezado sin PIN. */
   modoPruebas: boolean
 }
@@ -100,20 +104,33 @@ export interface Estacion {
   tiempos?: { naranjo: number; rojo: number }
 }
 
+/** Medida de cocina o barra, estimada: «1 cucharada = 15 g». */
+export interface Medida { id: string; nombre: string; cantidad: number }
+
 export interface Insumo {
   id: string
   nombre: string
   unidad: 'g' | 'ml' | 'un'
-  /** Costo por unidad de medida. */
+  /** Costo por unidad de medida, ya limpio y listo para usar. */
   costo: number
   minimo: number
-  /** Clave: 'central' o id de estación. */
+  /** Hasta cuánto reponer. Sin definir: el doble del mínimo. */
+  optimo?: number
+  /** Cuánto queda utilizable de lo comprado, en %. Sin definir: 100. */
+  rendimiento?: number
+  /** Diferencia aceptable en un conteo, en ±%. Sin definir: la general. */
+  tolerancia?: number
+  medidas?: Medida[]
+  /** Clave: 'central' o id de estación. Siempre en producto limpio. */
   stock: Record<string, number>
 }
 
 export interface ItemReceta {
   insumoId: string
+  /** En la unidad del insumo. */
   cantidad: number
+  /** Cómo se escribió: «2 cucharadas». Si cambia la medida, cambia la cantidad. */
+  medida?: { id: string; veces: number }
 }
 
 export interface Componente {
@@ -129,6 +146,7 @@ export interface Opcion {
   precio: number
   insumoId?: string
   cantidad?: number
+  medida?: ItemReceta['medida']
 }
 
 export interface Paso {
@@ -397,6 +415,48 @@ export interface MovimientoStock {
   delta: number
   motivo: string
   usuarioId: string
+  /** Conteo con más diferencia que la tolerada. */
+  alerta?: true
+}
+
+export type TipoDocumento = 'factura' | 'exenta' | 'boleta' | 'guia' | 'otro'
+export interface LineaCompra {
+  id: string
+  /** Como la llama el proveedor. */
+  descripcion: string
+  /** Vacío: no va a bodega (flete, aseo…). */
+  insumoId: string
+  /** Unidades del insumo que trae cada unidad facturada: 1 kg = 1000 g. */
+  factor: number
+  unidad: string
+  facturado: number
+  recibido: number
+  /** Por unidad facturada. Neto en facturas; con impuestos en boletas. */
+  precio: number
+  /** AAAA-MM-DD */
+  vence?: string
+  /** El del insumo al confirmar, en %. */
+  rendimiento: number
+}
+export interface Compra {
+  id: string
+  fecha: string
+  usuarioId: string
+  documento: TipoDocumento
+  numero: string
+  proveedor: string
+  rut?: string
+  /** AAAA-MM-DD */
+  emitida: string
+  origen: 'manual' | 'xml' | 'pdf' | 'foto'
+  bodegaId: string
+  lineas: LineaCompra[]
+  /** Llegó menos de lo facturado. */
+  incompleta: boolean
+  /** Ya se recibió la nota de crédito. */
+  reclamo?: { fecha: string; usuarioId: string }
+  /** Líneas con vencimiento de las que ya no queda nada. */
+  agotadas?: string[]
 }
 
 /** Todo lo que se persiste. Cada arreglo es una tabla del servidor. */
@@ -410,6 +470,7 @@ export interface Datos {
   estaciones: Estacion[]
   insumos: Insumo[]
   movimientosStock: MovimientoStock[]
+  compras: Compra[]
   categorias: Categoria[]
   productos: Producto[]
   promociones: Promocion[]

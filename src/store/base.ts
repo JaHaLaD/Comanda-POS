@@ -52,12 +52,12 @@ export function dejariaSobrepago(c: Cuenta, cambio: (c: Cuenta) => void): boolea
 }
 export const MSJ_SOBREPAGO = 'Ese consumo ya fue pagado, no se puede modificar.'
 
-export function moverStock(s: Base, insumoId: string, bodegaId: string, delta: number, motivo: string): void {
+export function moverStock(s: Base, insumoId: string, bodegaId: string, delta: number, motivo: string, alerta = false): void {
   const i = s.insumos.find((x) => x.id === insumoId)
   if (!i || !delta) return
   const valida = bodegaId === CENTRAL || (s.config.bodega === 'multi' && s.estaciones.some((e) => e.id === bodegaId))
   const b = valida ? bodegaId : CENTRAL
   i.stock[b] = (i.stock[b] ?? 0) + delta
-  s.movimientosStock.unshift({ id: uid(), fecha: ahoraIso(), insumoId, bodegaId: b, delta, motivo, usuarioId: s.usuarioId ?? '—' })
+  s.movimientosStock.unshift({ id: uid(), fecha: ahoraIso(), insumoId, bodegaId: b, delta, motivo, usuarioId: s.usuarioId ?? '—', ...(alerta && { alerta: true as const }) })
   if (s.movimientosStock.length > 500) s.movimientosStock.length = 500
 }

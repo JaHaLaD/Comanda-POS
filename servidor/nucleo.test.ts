@@ -297,6 +297,31 @@ describe('sincronizar con el servidor del local', () => {
     expect(mov(pon('cantidad', 1))).toMatch(/ya había/)
   })
 
+  it('la misma factura ingresada en dos equipos sin conexión suma una sola vez', () => {
+    const compra = { documento: 'factura' as const, numero: '9', proveedor: 'Feria', emitida: '2026-01-10', origen: 'manual' as const, bodegaId: 'central', avisos: [], lineas: [{ id: 'x', descripcion: 'Palta', insumoId: 'palta', factor: 1000, unidad: 'kg', facturado: 8, recibido: 6, precio: 3500, revisada: true }] }
+    const hay = () => a.getState().insumos.find((i) => i.id === 'palta')!.stock.central
+    const antes = hay()
+    expect(a.getState().confirmarCompra(compra)).toBeUndefined()
+    expect(b.getState().confirmarCompra(compra)).toBeUndefined()
+    expect(sinc(a)).toEqual([])
+    expect(sinc(b)).toHaveLength(1)
+    sinc(a); sinc(b)
+    expect(hay()).toBe(antes + 3900)
+    iguales(a, b)
+    b.getState().resolverReclamo(b.getState().compras[0].id)
+    expect(sinc(b)).toEqual([])
+    sinc(a)
+    expect(a.getState().compras[0].reclamo).toBeTruthy()
+    // Ni borrar ni retocar una compra ya ingresada, ni comprar sin permiso.
+    const c = a.getState().compras[0]
+    local.guardar_usuario(EA, { p_token: (local.iniciar_turno(EA, { p_usuario: '#01', p_pin: '739182' }) as { token: string }).token, p_usuario: a.getState().usuarios.find((x) => x.id === '#04')!, p_pin: '482915' })
+    local.iniciar_turno(EA, { p_usuario: '#04', p_pin: '482915' })
+    const falso = (cambios: object[], usuarioId = '#01') => enviar(EA, [{ id: Math.random().toString(), fecha: 'x', usuarioId, cambios }], 1e12).rechazos.map((r) => r.motivo)
+    expect(falso([{ op: 'baja', t: 'compras', id: c.id }])).toEqual(['Una compra no se puede borrar.'])
+    expect(falso([{ op: 'poner', t: 'compras', id: c.id, ruta: ['proveedor'], v: 'Otro' }])).toEqual(['Una compra ingresada no se puede modificar.'])
+    expect(falso([{ op: 'alta', t: 'compras', id: 'z', v: { ...c, id: 'z' } }], '#04')).toEqual([expect.stringMatching(/permiso/)])
+  })
+
   it('un equipo aprobado pero alterado no puede robar', () => {
     const { token } = local.iniciar_turno(EA, { p_usuario: '#01', p_pin: '739182' }) as { token: string }
     local.guardar_usuario(EA, { p_token: token, p_usuario: a.getState().usuarios.find((x) => x.id === '#04')!, p_pin: '482915' })

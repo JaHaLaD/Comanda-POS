@@ -120,6 +120,10 @@ function productosBase(): Producto[] {
   ]
 }
 
+const EXTRA: Record<string, Partial<Insumo>> = {
+  palta: { rendimiento: 65, optimo: 4000, medidas: [{ id: 'cucharada', nombre: 'cucharada', cantidad: 20 }] }, tomate: { rendimiento: 90 }, lechuga: { rendimiento: 75 },
+  salmon: { rendimiento: 85 }, vacuno: { rendimiento: 88 }, pisco: { medidas: [{ id: 'shot', nombre: 'shot', cantidad: 45 }] }, gin: { medidas: [{ id: 'shot', nombre: 'shot', cantidad: 45 }] },
+}
 const insumosBase = (): Insumo[] =>
   ([
     ['schop', 'Cerveza schop', 'ml', 3, 50000, 10000], ['austral', 'Austral Calafate botella', 'un', 1400, 48, 12],
@@ -137,7 +141,7 @@ const insumosBase = (): Insumo[] =>
     ['huevo', 'Huevos', 'un', 220, 90, 30], ['mayonesa', 'Mayonesa casera', 'g', 4, 3000, 600],
     ['cheesecake', 'Porción de cheesecake', 'un', 1500, 3, 4], ['volcan', 'Volcán de chocolate', 'un', 1300, 12, 4],
   ] as [string, string, Insumo['unidad'], number, number, number][]).map(([id, nombre, unidad, costo, stock, minimo]) => ({
-    id, nombre, unidad, costo, minimo, stock: { central: stock },
+    id, nombre, unidad, costo, minimo, stock: { central: stock }, ...EXTRA[id],
   }))
 
 function mesasBase(): Mesa[] {
@@ -250,7 +254,7 @@ export function datosDePrueba(ahora = new Date()): Datos {
       { id: 'alcohol', nombre: 'Barra Alcohol' }, { id: 'sin_alcohol', nombre: 'Barra Sin Alcohol' },
       { id: 'caliente', nombre: 'Cocina Caliente' }, { id: 'fria', nombre: 'Cocina Fría' }, { id: 'pasteleria', nombre: 'Pastelería' },
     ],
-    insumos, movimientosStock: [],
+    insumos, movimientosStock: [], compras: [],
     categorias: [
       ['cervezas', 'Cervezas'], ['cocteles', 'Cócteles'], ['combos', 'Combos'], ['bebidas', 'Bebidas'], ['cafeteria', 'Cafetería'],
       ['picar', 'Para picar'], ['sandwich', 'Sándwiches'], ['fondos', 'Fondos'], ['ensaladas', 'Ensaladas'], ['postres', 'Postres'],

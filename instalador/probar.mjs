@@ -41,6 +41,8 @@ if (fase === 'crear') {
   ok(r.headers['set-cookie']?.[0].startsWith('__Host-'), 'un celular se autoriza por la conexión cifrada')
   const e = await pedir('respaldo_ahora', { p_token: token })
   ok(e.ultimo && e.externo && !e.error, `respalda en el PC y en ${e.externas}`)
+  const foto = await (await fetch(`${PC}/api/leer_foto`, { method: 'POST', headers: { 'Content-Type': 'image/png', Origin: PC, Cookie: m.cookie, 'X-Token': token }, body: readFileSync(new URL('./factura-prueba.png', import.meta.url)) })).json()
+  ok(foto.filas?.some((f) => /PALTA HASS.*3\.500\s+35\.000/.test(f)), `lee la foto de una factura sin internet ${foto.error ?? ''}`)
   writeFileSync(memoria, JSON.stringify(m))
 } else {
   const token = await entrar()

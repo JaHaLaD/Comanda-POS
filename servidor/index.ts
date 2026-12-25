@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { format, parseArgs } from 'node:util'
 import { abrirCertificados } from './certificados'
 import { crearServidor, direcciones } from './http'
+import { abrirLector } from './lector'
 import { abrirLocal } from './nucleo'
 import { abrirPractica } from './practica'
 import { abrirRespaldos } from './respaldos'
@@ -57,7 +58,9 @@ if (o.respaldar) {
 const certificados = await abrirCertificados(datos)
 const respaldos = abrirRespaldos(local, respaldosEn)
 const practica = abrirPractica(local, join(datos, 'practica.db'))
-const servidor = crearServidor(local, join(dirname(fileURLToPath(import.meta.url)), 'app'), certificados, respaldos, practica)
+const aqui = dirname(fileURLToPath(import.meta.url))
+const lector = abrirLector(join(aqui, 'lector'))
+const servidor = crearServidor(local, join(aqui, 'app'), certificados, respaldos, practica, lector)
 const abrir = (s: typeof servidor.http, p: number) => new Promise<void>((ok) => {
   s.once('error', (e: NodeJS.ErrnoException) => {
     console.error(e.code === 'EADDRINUSE' ? `El puerto ${p} está ocupado. ¿Comanda ya está abierta?` : e)
@@ -90,6 +93,7 @@ const cerrar = async () => {
   if (cerrando) return
   cerrando = true
   await servidor.cerrarTodo()
+  await lector.cerrar()
   practica.cerrar()
   local.cerrar()
   process.exit(0)

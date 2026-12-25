@@ -27,7 +27,7 @@ const COMPARTIDAS = new Set<string>(Object.values(TABLAS))
 const CON_ORDEN = new Set(['estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas'])
 
 /** Lo que se vende u ocurre en el día a día; el resto es la configuración del local. */
-const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock')"
+const DE_VENTAS = "('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras')"
 
 const huella = (x: string) => createHash('sha256').update(x).digest('hex')
 const texto = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice(0, max) : '')
@@ -236,13 +236,15 @@ export function abrirLocal(archivo: string) {
     // Lo antiguo ya cerrado queda en el PC y no ocupa espacio en los equipos.
     const fs = todos<{ t: string; id: string; datos: string; borrado: number; rev: number; orden: number }>(`
       select t, id, datos, borrado, rev, orden from filas where rev > ? and (
-        t not in ('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock')
+        t not in ('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock', 'compras')
         or cambiado > case when t in ('reservas', 'cuentas', 'comandas') then ? else ? end
         or (t = 'reservas' and json_extract(datos, '$.estado') = 'pendiente')
         or (t = 'cuentas' and json_extract(datos, '$.estado') in ('abierta', 'pidiendo_cuenta'))
+        or (t = 'compras' and (cambiado > ? or (json_extract(datos, '$.incompleta') and json_extract(datos, '$.reclamo') is null)
+          or exists (select 1 from json_each(datos, '$.lineas') where json_extract(value, '$.vence') > ?)))
         or (t = 'cajas' and json_extract(datos, '$.cerradaEn') is null)
         or (t = 'turnos' and json_extract(datos, '$.fin') is null))
-      order by rev limit ${PAGINA}`, cursor, d8, d31)
+      order by rev limit ${PAGINA}`, cursor, d8, d31, Date.now() - 90 * DIA, new Date(d31).toISOString().slice(0, 10))
     const mas = fs.length === PAGINA
     return {
       filas: fs.map((f) => ({
@@ -256,6 +258,8 @@ export function abrirLocal(archivo: string) {
   podarRegistro()
   const api = {
     // ---------- Equipos ----------
+    /** ¿Quien tiene la sesión en este equipo puede hacer esto? */
+    permite: (equipo: Equipo, token: unknown, ...p: Permiso[]): boolean => { const yo = quien(equipo, token); return !!yo && p.some((x) => autorizado(yo, x)) },
     /** Código para aprobar un equipo. Se guarda solo su huella, sirve una vez y vence. */
     nuevoCodigo(porEquipo: string | null = null, porUsuario: string | null = null): { codigo: string; vence: number } {
       const codigo = Array.from({ length: 8 }, () => LETRAS[randomInt(LETRAS.length)]).join('')
@@ -634,7 +638,7 @@ export function abrirLocal(archivo: string) {
 
 /** Cuándo terminó algo que ya se cerró. Lo que sigue en curso cuenta como de ahora. */
 function fechaDe(t: string, v: Objeto): number {
-  const f = t === 'cuentas' || t === 'cajas' ? v.cerradaEn : t === 'comandas' ? v.creadaEn : t === 'turnos' ? v.fin : t === 'reservas' && v.estado !== 'pendiente' ? v.fechaHora : ['autorizaciones', 'movimientos_stock'].includes(t) ? v.fecha : undefined
+  const f = t === 'cuentas' || t === 'cajas' ? v.cerradaEn : t === 'comandas' ? v.creadaEn : t === 'turnos' ? v.fin : t === 'reservas' && v.estado !== 'pendiente' ? v.fechaHora : ['autorizaciones', 'movimientos_stock', 'compras'].includes(t) ? v.fecha : undefined
   const n = Date.parse(f)
   return Number.isFinite(n) ? Math.min(n, Date.now()) : Date.now()
 }

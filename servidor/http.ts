@@ -6,6 +6,7 @@ import { hostname } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
 import { ipsLocales, type Certificados } from './certificados'
 import { paginaCerrada, paginaInstalar } from './instalar'
+import { MAX_FOTO, type Lector } from './lector'
 import type { Practica } from './practica'
 import type { Respaldos } from './respaldos'
 import { FUNCIONES, type Local } from './nucleo'
@@ -22,7 +23,7 @@ const MAX_RESPALDO = 512 * 1024 * 1024
 const SOLO_DE_VERDAD = /^\/api\/(equipos_|respaldo_|traspasar$|empezar_de_cero$)/
 const DE_RESPALDO = ['respaldo_estado', 'respaldo_clave', 'respaldo_ahora'] as const
 const TIPOS: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json',
 }
 const CABECERAS = {
@@ -53,7 +54,7 @@ export interface Servidor {
   renovar: () => void
   cerrarTodo: () => Promise<void>
 }
-export function crearServidor(local: Local, carpeta: string, certificados: Certificados, respaldos: Respaldos, practica: Practica): Servidor {
+export function crearServidor(local: Local, carpeta: string, certificados: Certificados, respaldos: Respaldos, practica: Practica, lector: Lector): Servidor {
   const vivos = new Map<ServerResponse, string>()
   const codigosPorIp = freno(10, 10 * 60_000)
   const codigosEnTotal = freno(600, 10 * 60_000)
@@ -105,6 +106,11 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
       const x = respaldos.restaurar(equipo, await leer(q, MAX_RESPALDO), String(q.headers['x-clave'] ?? ''))
       responder(r, 200, x)
       return anunciar()
+    }
+    if (ruta === '/api/leer_foto' && mismoOrigen(q, cifrada) && /^image\/(png|jpeg)$/.test(q.headers['content-type'] ?? '')) {
+      if (!aprobado) return responder(r, 401, { error: 'Este equipo no está autorizado.', codigo: 'equipo' }, { Connection: 'close' })
+      if (!datos().permite(equipo, q.headers['x-token'], 'inventario', 'configurar')) return responder(r, 200, { error: 'Vuelve a entrar con tu PIN: hace falta permiso de inventario.', codigo: 'sesion' }, { Connection: 'close' })
+      return responder(r, 200, await lector.leer(await leer(q, MAX_FOTO)))
     }
     if (!mismoOrigen(q, cifrada) || !/^application\/json\b/.test(q.headers['content-type'] ?? '')) return responder(r, 403, { error: 'Solicitud no permitida.' })
 

@@ -15,6 +15,13 @@ export function duracion(minutos: number): string {
   return `${Math.floor(minutos / 60)} h ${String(minutos % 60).padStart(2, '0')} min`
 }
 
+/** «1.500», «6,5» o «6.5»: el punto separa miles solo si le siguen tres cifras. */
+export function leerDecimal(t: string): number {
+  const x = t.trim().replace(/[^\d.,]/g, '')
+  const n = Number(x.includes(',') ? x.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(x) ? x.replace(/\./g, '') : x)
+  return Number.isFinite(n) ? Math.min(n, 999_999_999) : 0
+}
+
 /** Búsqueda sin tildes ni mayúsculas. */
 export const normalizar = (t: string) =>
   t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()

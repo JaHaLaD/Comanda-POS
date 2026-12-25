@@ -24,6 +24,6 @@ export function conPlantilla(d: Datos, id: IdPlantilla): Datos {
   const base = id === 'ejemplo' ? { ...datosDePrueba(), config: d.config } : d
   return {
     ...d, ...PLANTILLAS.find((p) => p.id === id)!.armar(base),
-    turnos: d.turnos.filter((t) => !t.fin), autorizaciones: [], movimientosStock: [], reservas: [], cuentas: [], comandas: [], cajas: [], contadores: { cuenta: 0, comanda: 0 },
+    turnos: d.turnos.filter((t) => !t.fin), autorizaciones: [], movimientosStock: [], compras: [], reservas: [], cuentas: [], comandas: [], cajas: [], contadores: { cuenta: 0, comanda: 0 },
   }
 }

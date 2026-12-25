@@ -25,7 +25,7 @@ beforeEach(async () => {
   writeFileSync(join(d, 'index.html'), 'app')
   local = abrirLocal(':memory:')
   practica = abrirPractica(local, join(d, 'practica.db'))
-  s = crearServidor(local, d, c, abrirRespaldos(local, d), practica)
+  s = crearServidor(local, d, c, abrirRespaldos(local, d), practica, { leer: async (b) => ({ filas: [`${b.length} bytes`] }), cerrar: async () => {} })
   await Promise.all([s.http, s.https].map((x) => new Promise<void>((ok) => x.listen(0, '127.0.0.1', ok))))
   U = `https://127.0.0.1:${(s.https.address() as AddressInfo).port}`
   H = `http://127.0.0.1:${(s.http.address() as AddressInfo).port}`
@@ -54,6 +54,17 @@ const crear = (cookie: string) => post('/api/crear_local', {
   p_admin: '#01', p_pin: '739182', p_cambios: [],
 }, { Cookie: cookie }).then((r) => r.json())
 const entrar = async (Cookie: string, p_pin = '739182', p_usuario = '#01') => (await post('/api/iniciar_turno', { p_usuario, p_pin }, { Cookie })).json()
+
+it('leer una factura exige equipo aprobado, PIN y permiso de inventario', async () => {
+  const cookie = await aprobar()
+  await crear(cookie)
+  const foto = (h: Record<string, string>) => pedir(`${U}/api/leer_foto`, { method: 'POST', headers: { 'Content-Type': 'image/png', Origin: U, ...h }, body: 'foto' })
+  const token = (await entrar(cookie)).token
+  expect((await foto({ 'X-Token': token })).status).toBe(401)
+  expect((await foto({ Cookie: cookie, 'X-Token': token, Origin: 'https://otro.cl' })).status).toBe(403)
+  expect(await (await foto({ Cookie: cookie })).json()).toHaveProperty('codigo', 'sesion')
+  expect(await (await foto({ Cookie: cookie, 'X-Token': token })).json()).toEqual({ filas: ['4 bytes'] })
+})
 
 it('un equipo sin aprobar no ve nada del local', async () => {
   await crear(await aprobar())

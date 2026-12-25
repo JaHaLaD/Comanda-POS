@@ -301,3 +301,59 @@ describe('mover solo algunas unidades', () => {
     expect(totalCuenta(cuenta(id))).toBe(0)
   })
 })
+
+describe('compras', () => {
+  const base = { documento: 'factura' as const, numero: '77', proveedor: 'Feria', emitida: '2026-01-10', origen: 'manual' as const, bodegaId: 'central', avisos: [] }
+  const l = (x: object = {}) => ({ id: 'l1', descripcion: 'Palta', insumoId: 'palta', factor: 1000, unidad: 'kg', facturado: 10, recibido: 10, precio: 3500, revisada: true, ...x })
+  const vaciar = () => S().ajustarStock('palta', 'central', -stock('palta').central, 'prueba')
+
+  it('10 kg de palta entran como 6,5 kg limpios y el costo de las recetas sube', () => {
+    vaciar()
+    expect(S().confirmarCompra({ ...base, lineas: [l()] })).toBeUndefined()
+    expect(stock('palta').central).toBe(6500)
+    expect(Math.round(S().insumos.find((i) => i.id === 'palta')!.costo * 1000)).toBe(5385)
+    expect(S().movimientosStock[0]).toMatchObject({ insumoId: 'palta', delta: 6500, motivo: 'Compra a Feria N° 77' })
+  })
+  it('no entra nada sin que alguien cuente cada línea, ni la misma factura dos veces', () => {
+    const antes = stock('palta').central
+    expect(S().confirmarCompra({ ...base, lineas: [l({ revisada: false })] })).toMatch(/cuentes/)
+    expect(stock('palta').central).toBe(antes)
+    expect(S().confirmarCompra({ ...base, lineas: [l()] })).toBeUndefined()
+    expect(S().confirmarCompra({ ...base, numero: '0077', lineas: [l()] })).toMatch(/Ya se ingresó/)
+    expect(stock('palta').central).toBe(antes + 6500)
+  })
+  it('facturan 8 y llegan 6: entran 6 y queda por reclamar hasta la nota de crédito', () => {
+    const antes = stock('palta').central
+    S().confirmarCompra({ ...base, lineas: [l({ facturado: 8, recibido: 6 }), l({ id: 'l2', insumoId: '', fuera: true, descripcion: 'Flete', facturado: 1, recibido: 1 })] })
+    expect(stock('palta').central).toBe(antes + 3900)
+    const c = S().compras[0]
+    expect(c).toMatchObject({ incompleta: true, lineas: [{ facturado: 8, recibido: 6, rendimiento: 65 }, { insumoId: '' }] })
+    S().resolverReclamo(c.id)
+    expect(S().compras[0].reclamo).toBeTruthy()
+  })
+  it('botar un lote vencido lo descuenta una sola vez', () => {
+    S().confirmarCompra({ ...base, lineas: [l({ vence: '2026-01-12' })] })
+    const [c, antes] = [S().compras[0], stock('palta').central]
+    S().cerrarLote(c.id, 'l1', 500)
+    S().cerrarLote(c.id, 'l1', 500)
+    expect(stock('palta').central).toBe(antes - 500)
+  })
+  it('un conteo fuera de tolerancia exige motivo y queda marcado', () => {
+    const n = stock('palta').central
+    expect(S().contarStock('palta', 'central', n * 0.97, '')).toBeUndefined()
+    expect(S().movimientosStock[0].alerta).toBeUndefined()
+    expect(S().contarStock('palta', 'central', n / 2, ' ')).toMatch(/motivo/)
+    expect(S().contarStock('palta', 'central', n / 2, 'Se cayó una caja')).toBeUndefined()
+    expect(S().movimientosStock[0]).toMatchObject({ alerta: true, motivo: expect.stringMatching(/Se cayó/) })
+  })
+  it('si cambia lo que pesa una cucharada, cambian las recetas que la usan', () => {
+    S().cambiarPerfilPrueba('#01')
+    const p = S().productos.find((x) => x.componentes.some((c) => c.receta.some((r) => r.insumoId === 'palta')))!
+    S().guardarProducto({ ...p, componentes: [{ ...p.componentes[0], receta: [{ insumoId: 'palta', cantidad: 40, medida: { id: 'cucharada', veces: 2 } }] }] })
+    const { stock: _s, ...palta } = S().insumos.find((i) => i.id === 'palta')!
+    expect(S().guardarInsumo({ ...palta, medidas: [{ id: 'cucharada', nombre: 'cucharada', cantidad: 25 }] })).toBeUndefined()
+    expect(prod(p.id).componentes[0].receta[0].cantidad).toBe(50)
+    S().guardarInsumo({ ...palta, medidas: undefined })
+    expect(prod(p.id).componentes[0].receta[0]).toEqual({ insumoId: 'palta', cantidad: 50 })
+  })
+})

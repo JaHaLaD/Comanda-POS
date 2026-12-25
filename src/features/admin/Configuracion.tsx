@@ -5,6 +5,7 @@ import { ocupacion } from '../../domain/mesas'
 import { frasesDe } from '../../domain/notas'
 import { ajustar, tiemposDe } from '../../domain/tiempos'
 import { puestosExtra } from '../../domain/union'
+import { criticoDe, diasAvisoDe, toleranciaConteo } from '../../domain/insumos'
 import type { Canal, Config, Estacion, TipoLocal } from '../../domain/types'
 import { soloDatos, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
@@ -146,6 +147,11 @@ export function Configuracion() {
             ['bloquear', 'Bloquear el plato', 'Aparece «Agotado» en la carta y no se puede pedir.'],
             ['advertir', 'Solo advertir', 'Se marca «Sin stock», pero se puede vender. El stock queda en negativo.'],
           ]} />
+          <div className="grid gap-4 border-t border-linea pt-4 sm:grid-cols-3">
+            <CampoNumero etiqueta="Tolerancia al contar (±%)" valor={toleranciaConteo(c)} onValor={(n) => s.configurar({ toleranciaConteo: Math.min(100, n) })} ayuda="Si el conteo se aleja más que esto, pide un motivo. Cada insumo puede tener la suya." />
+            <CampoNumero etiqueta="Rojo desde (% del mínimo)" valor={criticoDe(c)} onValor={(n) => s.configurar({ stockCriticoPct: Math.min(100, n) })} ayuda="Con 50, un mínimo de 2 kg se pone rojo al llegar a 1 kg. Lo agotado siempre es rojo." />
+            <CampoNumero etiqueta="Avisar antes de vencer (días)" valor={diasAvisoDe(c)} onValor={(n) => s.configurar({ diasVencimiento: Math.min(60, n) })} ayuda="Usa las fechas de vencimiento anotadas en Compras." />
+          </div>
         </div>
       </Panel>
     ),

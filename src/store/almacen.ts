@@ -37,6 +37,13 @@ export const guardarLocal = (id: string) => localStorage.setItem(CLAVE_LOCAL, id
 const CLAVE_PRACTICA = 'comanda-practica'
 export const enPractica = () => localStorage.getItem(CLAVE_PRACTICA) === 'si'
 export const marcarPractica = (v: boolean) => (v ? localStorage.setItem(CLAVE_PRACTICA, 'si') : localStorage.removeItem(CLAVE_PRACTICA))
+/** Pre-ingreso de una compra a medio revisar: sacar una foto puede hacer que el celular cierre la página. Solo de este equipo. */
+const CLAVE_COMPRA = 'comanda-compra'
+export const leerBorradorCompra = (): string | null => localStorage.getItem(CLAVE_COMPRA + (enPractica() ? '-practica' : ''))
+export const guardarBorradorCompra = (t: string | null) => {
+  const k = CLAVE_COMPRA + (enPractica() ? '-practica' : '')
+  try { if (t) localStorage.setItem(k, t); else localStorage.removeItem(k) } catch { /* sin espacio: sigue en pantalla */ }
+}
 /** Borra de este equipo todo lo de Comanda. */
 export function olvidarTodo(): void {
   for (const c of [localStorage, sessionStorage]) for (const k of Object.keys(c)) if (k.startsWith('comanda')) c.removeItem(k)

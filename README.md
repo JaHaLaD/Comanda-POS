@@ -1,6 +1,6 @@
 # Comanda
 
-POS y ERP gastronómico como aplicación web progresiva: mesas, comandas por estación, cobro dividido, caja, inventario y reservas. Fase 1.
+POS y ERP gastronómico como aplicación web progresiva: mesas, comandas por estación, cobro dividido, caja, inventario, compras y reservas.
 
 Vite · React · TypeScript · Tailwind CSS · Lucide · Zustand. Hay dos versiones: la de un solo equipo, que guarda todo en el dispositivo, y Comanda Servidor, que une a los equipos del local por su propia red. Ninguna necesita internet para trabajar ni servicios de terceros.
 
@@ -60,6 +60,12 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 - **Mover unidades.** Se elige cuántas pasan a otra persona, también si ya se enviaron. La comanda no cambia: las líneas separadas recuerdan su origen (`separadaDe`), y el servidor exige que unidades, precio, rebajas y stock sumen lo mismo que antes.
 - **Colores de comensales.** Se asignan al azar, sin repetir mientras alcancen los 12, y viajan con la cuenta (`domain/colores.ts`).
 - **Para quién es cada producto.** En una mesa con dos o más personas, tocar un producto pregunta «¿Para quién?»: una persona, para compartir o para varios (una línea por persona, todas o ninguna según el stock). Fijar a alguien arriba evita la pregunta hasta soltarlo o enviar.
+- **Rendimiento.** El stock y el costo siempre se guardan en producto limpio: 10 kg de palta al 65% entran como 6,5 kg. Las recetas pueden usar medidas propias del insumo (cucharada, shot); si cambia lo que pesa una, cambian las recetas (`domain/insumos.ts`).
+- **Costo.** Cada compra lo promedia con lo que queda en bodega, sin IVA salvo en boletas.
+- **Compras.** Nada entra a bodega hasta que una persona marca cada línea como contada y confirma (`confirmarCompra` lo exige, no solo la pantalla). Si llega menos de lo facturado entra lo real y la compra queda por reclamar. El id sale del proveedor y número, así la misma factura no suma dos veces aunque se ingrese en dos equipos.
+- **Leer facturas.** XML y PDF digital se leen en el equipo (`nube/lector.ts`, `domain/factura.ts`). Las fotos se limpian en el equipo (`lib/foto.ts`) y las lee el PC con Tesseract, sin internet (`servidor/lector.ts`); no se guardan. En la versión de un equipo las fotos se ingresan a mano.
+- **Alertas de inventario.** Campana fija para quien gestiona inventario. Lo que queda de cada lote es una estimación: supone que se usa primero lo que vence antes.
+- **Conteos.** Una diferencia sobre la tolerancia exige motivo y queda marcada.
 - **Efectivo.** Aplica la ley de redondeo a la decena.
 - **Jornada.** Lo cobrado antes de la hora de corte suma al día anterior.
 

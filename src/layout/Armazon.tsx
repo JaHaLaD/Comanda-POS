@@ -8,6 +8,7 @@ import { confirmar, resultado } from '../ui/avisos'
 import { useAhora, useTema } from '../ui/hooks'
 import { Boton, BotonIcono, Modal } from '../ui/kit'
 import { PinPad } from '../ui/PinPad'
+import { Alertas } from './Alertas'
 import { EstadoNube } from './EstadoNube'
 import type { Modulo } from './modulos'
 
@@ -70,6 +71,7 @@ function Encabezado({ menu }: { menu?: () => void }) {
         </p>
       </div>
       <EstadoNube />
+      <Alertas />
       {config.canales.mesa && (
         <div className="w-15 shrink-0 sm:w-32" title="Personas sentadas ahora / aforo máximo">
           <p className={`cifra flex items-center gap-1 text-sm font-bold ${lleno ? 'text-peligro' : ''}`}>

@@ -1,10 +1,11 @@
 import {
-  BadgePercent, CalendarClock, ChefHat, ClipboardList, LayoutGrid, Package, Settings, ShieldCheck, Truck, Users, Wallet, Zap, type LucideIcon,
+  BadgePercent, CalendarClock, ChefHat, ClipboardList, LayoutGrid, Package, ReceiptText, Settings, ShieldCheck, Truck, Users, Wallet, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { ComponentType } from 'react'
 import type { Config, Permiso } from '../domain/types'
 import { Auditoria } from '../features/admin/Auditoria'
 import { Carta } from '../features/admin/Carta'
+import { Compras } from '../features/admin/Compras'
 import { Configuracion } from '../features/admin/Configuracion'
 import { Equipo } from '../features/admin/Equipo'
 import { Inventario } from '../features/admin/Inventario'
@@ -35,6 +36,7 @@ export const MODULOS: Modulo[] = [
   { id: 'carta', nombre: 'Carta', Icono: ClipboardList, permiso: 'carta', Vista: Carta },
   { id: 'promos', nombre: 'Promociones', Icono: BadgePercent, permiso: 'promos', Vista: Promociones },
   { id: 'inventario', nombre: 'Inventario', Icono: Package, permiso: 'inventario', Vista: Inventario },
+  { id: 'compras', nombre: 'Compras', Icono: ReceiptText, permiso: 'inventario', Vista: Compras },
   { id: 'equipo', nombre: 'Equipo', Icono: Users, permiso: 'equipo', Vista: Equipo },
   { id: 'auditoria', nombre: 'Autorizaciones', Icono: ShieldCheck, permiso: 'auditoria', Vista: Auditoria },
   { id: 'configuracion', nombre: 'Configuración', Icono: Settings, permiso: 'configurar', Vista: Configuracion },

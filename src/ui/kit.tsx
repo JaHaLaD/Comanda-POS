@@ -1,6 +1,7 @@
 import { Minus, Plus, X } from 'lucide-react'
+import { leerDecimal } from '../lib/formato'
 import {
-  useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes,
+  useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes,
 } from 'react'
 
 type Variante = 'primario' | 'borde' | 'suave' | 'peligro' | 'cuenta'
@@ -94,6 +95,18 @@ export function CampoNumero({
       onChange={(e) => onValor(Math.min(999_999_999, Number(e.target.value.replace(/\D/g, ''))))}
     />
   )
+}
+
+/** Texto libre mientras se escribe, para poder poner la coma; vuelve al número cuando cambia desde afuera. */
+export function useDecimal(valor: number, onValor: (n: number) => void) {
+  const ver = (n: number) => (n ? n.toLocaleString('es-CL', { maximumFractionDigits: 3 }) : '')
+  const [texto, setTexto] = useState(() => ver(valor))
+  const [visto, setVisto] = useState(valor)
+  if (visto !== valor) { setVisto(valor); if (Math.abs(leerDecimal(texto) - valor) > 0.0005) setTexto(ver(valor)) }
+  return { value: texto, inputMode: 'decimal' as const, onChange: (e: { target: { value: string } }) => { const t = e.target.value.replace(/[^\d.,]/g, ''); setTexto(t); onValor(leerDecimal(t)) }, onBlur: () => setTexto(ver(valor)) }
+}
+export function CampoDecimal({ valor, onValor, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { etiqueta: string; ayuda?: string; valor: number; onValor: (n: number) => void }) {
+  return <Campo placeholder="0" {...p} {...useDecimal(valor, onValor)} className={`cifra ${p.className ?? ''}`} />
 }
 
 export function Lista({ etiqueta, className = '', children, ...p }: SelectHTMLAttributes<HTMLSelectElement> & { etiqueta: string }) {

@@ -6,7 +6,7 @@ import type { Datos, Insumo, Mesa, Producto } from './types'
 /** Carta, inventario y mesas en un Excel: se descarga con lo que hay, se edita y se vuelve a cargar. Nunca borra. */
 
 const CARTA = ['Categoría', 'Producto', 'Descripción', 'Precio', 'Estación', 'Visible']
-const INVENTARIO = ['Insumo', 'Unidad', 'Costo por unidad', 'Stock', 'Stock mínimo']
+const INVENTARIO = ['Insumo', 'Unidad', 'Costo por unidad', 'Stock', 'Stock mínimo', 'Stock óptimo', 'Rendimiento %']
 const MESAS = ['Mesa', 'Zona', 'Sillas', 'Mesas que la forman']
 const VARIAS = ' + '
 
@@ -28,7 +28,7 @@ export function armarPlanilla(s: Datos): Hoja[] {
     ] },
     { nombre: 'Carta', anchos: [24, 42, 60, 12, 30, 10], filas: [CARTA, ...s.categorias.flatMap((c) => s.productos.filter((p) => p.categoriaId === c.id)).map((p): Celda[] => [
       nombre(s.categorias, p.categoriaId), p.nombre, p.descripcion ?? '', p.precio, estacionesDe(p, s), p.activo ? 'Sí' : 'No'])] },
-    { nombre: 'Inventario', anchos: [34, 10, 18, 12, 14], filas: [INVENTARIO, ...s.insumos.map((i): Celda[] => [i.nombre, i.unidad, i.costo, i.stock[CENTRAL] ?? 0, i.minimo])] },
+    { nombre: 'Inventario', anchos: [34, 10, 18, 12, 14, 14, 16], filas: [INVENTARIO, ...s.insumos.map((i): Celda[] => [i.nombre, i.unidad, i.costo, i.stock[CENTRAL] ?? 0, i.minimo, i.optimo ?? '', i.rendimiento ?? 100])] },
     { nombre: 'Mesas', anchos: [20, 20, 10, 22], filas: [MESAS, ...s.mesas.map((m): Celda[] => [m.nombre, nombre(s.zonas, m.zonaId), m.capacidad, m.mesas ?? 1])] },
   ]
 }
@@ -39,7 +39,7 @@ export interface Plan {
   filas: FilaPlan[]
   iguales: number
   productos: (Campos<Pick<Producto, 'descripcion' | 'precio' | 'activo'>> & { categoria?: string; estacionId?: string })[]
-  insumos: (Campos<Pick<Insumo, 'unidad' | 'costo' | 'minimo'>> & { stock?: number })[]
+  insumos: (Campos<Pick<Insumo, 'unidad' | 'costo' | 'minimo' | 'optimo' | 'rendimiento'>> & { stock?: number })[]
   mesas: (Campos<Pick<Mesa, 'capacidad' | 'mesas'>> & { zona?: string })[]
 }
 
@@ -128,13 +128,17 @@ export function revisarPlanilla(hojas: Hoja[], s: Datos): Plan | { error: string
           if (u && !unidad) throw 'Unidad debe ser un, g o ml.'
           if (!previo && !unidad) throw 'Falta la unidad: un, g o ml.'
           const [costo, stock, minimo] = [cifra('Costo por unidad', 0, false), cifra('Stock', -1e9, false), cifra('Stock mínimo', 0, false)]
+          const [optimo, rendimiento] = [cifra('Stock óptimo', 0, false), cifra('Rendimiento %', 1, false)]
+          if (rendimiento !== undefined && rendimiento > 100) throw 'El rendimiento va de 1 a 100.'
           if (previo) {
             comparar('Unidad', previo.unidad, unidad)
             comparar('Costo', previo.costo, costo)
             comparar('Stock', previo.stock[CENTRAL] ?? 0, stock)
             comparar('Mínimo', previo.minimo, minimo)
+            comparar('Óptimo', previo.optimo ?? 0, optimo)
+            comparar('Rendimiento', previo.rendimiento ?? 100, rendimiento)
           }
-          cerrar(!previo, () => plan.insumos.push({ id: previo?.id, nombre: previo?.nombre ?? nombre, unidad, costo, stock, minimo }), `Stock ${stock ?? 0} ${unidad}`)
+          cerrar(!previo, () => plan.insumos.push({ id: previo?.id, nombre: previo?.nombre ?? nombre, unidad, costo, stock, minimo, optimo, rendimiento }), `Stock ${stock ?? 0} ${unidad}`)
         } else {
           const previo = s.mesas.find((m) => clave(m.nombre) === clave(nombre))
           vez(clave(nombre))

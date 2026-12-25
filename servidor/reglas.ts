@@ -1,5 +1,5 @@
 import { raizDe, saldoCuenta } from '../src/domain/cuenta'
-import type { Autorizacion, Cuenta, Linea, Pago, Permiso, PermisoAutorizacion } from '../src/domain/types'
+import type { Autorizacion, Compra, Cuenta, Linea, Pago, Permiso, PermisoAutorizacion } from '../src/domain/types'
 import type { Cambio, Movimiento } from '../src/domain/movimientos'
 
 /**
@@ -23,7 +23,7 @@ const YA_ENVIADO = 'Otra persona ya había enviado, anulado o quitado ese produc
 const FIJOS = ['precioLista', 'precioUnit', 'nombre', 'productoId', 'mods', 'promo']
 const POR_TABLA: Partial<Record<string, Permiso[]>> = {
   config: ['configurar'], estaciones: ['configurar'], categorias: ['carta', 'configurar'], productos: ['carta', 'configurar'], promociones: ['promos', 'carta', 'configurar'],
-  reservas: ['reservas', 'mesas'], cajas: ['caja'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
+  reservas: ['reservas', 'mesas'], compras: ['inventario', 'configurar'], cajas: ['caja'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
   comandas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'produccion', 'configurar'],
 }
 
@@ -86,6 +86,15 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
     const permisos = POR_TABLA[c.t]
     if (permisos) exigir(x.puede(...permisos))
     if (c.t === 'insumos') exigir(c.op === 'sumar' ? surte || x.puede('inventario', 'configurar') : x.puede('inventario', 'configurar'))
+    if (c.t === 'compras') {
+      if (entera) {
+        exigir(c.op === 'alta', 'Una compra no se puede borrar.')
+        const v = c.v as Compra
+        exigir(Array.isArray(v.lineas) && v.lineas.every((l) => [l.facturado, l.recibido, l.precio].every((n) => Number.isFinite(n) && n >= 0) && l.factor > 0 && l.rendimiento > 0 && l.rendimiento <= 100), 'La compra no es válida.')
+        // Dos equipos ingresando la misma factura: la segunda no puede volver a sumar el stock.
+        exigir(!m.cambios.some((o) => o.t === 'insumos' && o.op === 'sumar') || !x.leer(c.t, c.id), 'Esa compra ya estaba ingresada.')
+      } else exigir(k === 'reclamo' || k === 'agotadas', 'Una compra ingresada no se puede modificar.')
+    }
     if (c.t === 'movimientos_stock') exigir(entera && c.op === 'alta', 'El historial de stock no se puede modificar.')
     if ((c.t === 'mesas' && k !== 'unidaA' && k !== 'unionTemporal') || c.t === 'zonas') exigir(x.editaPlano(), 'Editar el plano necesita una aprobación.')
     if (c.t === 'turnos') exigir((entera && c.op === 'alta' ? (c.v as Objeto).usuarioId : x.leer(c.t, c.id)?.datos.usuarioId ?? x.yo) === x.yo && c.op !== 'baja')

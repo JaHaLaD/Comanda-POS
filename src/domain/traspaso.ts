@@ -5,13 +5,15 @@ import type { Datos, Perfil, Usuario } from './types'
 
 const LISTAS = [
   'usuarios', 'perfiles', 'turnos', 'autorizaciones', 'estaciones', 'insumos', 'movimientosStock', 'categorias', 'productos', 'promociones',
-  'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas',
+  'zonas', 'mesas', 'reservas', 'cuentas', 'comandas', 'cajas', 'compras',
 ] as const satisfies (keyof Datos)[]
-const DE_VENTAS = ['turnos', 'autorizaciones', 'movimientosStock', 'reservas', 'cuentas', 'comandas', 'cajas'] as const satisfies (keyof Datos)[]
+const DE_VENTAS = ['turnos', 'autorizaciones', 'movimientosStock', 'compras', 'reservas', 'cuentas', 'comandas', 'cajas'] as const satisfies (keyof Datos)[]
 
 export function leerArchivo(texto: string): Datos | { error: string } {
   try {
     const d = JSON.parse(texto) as Datos
+    // Los respaldos anteriores a Compras no la traen.
+    if (d && typeof d === 'object') d.compras ??= []
     const conId = (x: unknown) => typeof x === 'object' && x !== null && typeof (x as { id?: unknown }).id === 'string'
     if (typeof d?.config === 'object' && d.config && LISTAS.every((k) => Array.isArray(d[k]) && (d[k] as unknown[]).every(conId)) && d.perfiles.length && d.productos.length) return d
     return { error: 'Ese archivo no es un respaldo de Comanda. Descárgalo desde Configuración → Pruebas y respaldo.' }

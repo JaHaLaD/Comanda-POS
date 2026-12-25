@@ -1,4 +1,4 @@
-import type { Datos } from './types'
+import type { Compra, Datos } from './types'
 
 /**
  * Cada acción se guarda como un movimiento: la lista exacta de lo que cambió. El servidor los aplica en orden y una
@@ -36,6 +36,7 @@ export interface Fila {
 export const TABLAS = {
   config: 'config', turnos: 'turnos', autorizaciones: 'autorizaciones', estaciones: 'estaciones', insumos: 'insumos',
   movimientosStock: 'movimientos_stock', categorias: 'categorias', productos: 'productos', promociones: 'promociones', zonas: 'zonas',
+  compras: 'compras',
   mesas: 'mesas', reservas: 'reservas', comandas: 'comandas', cuentas: 'cuentas', cajas: 'cajas',
 } as const satisfies Partial<Record<keyof Datos, string>>
 type Clave = keyof typeof TABLAS
@@ -78,7 +79,7 @@ function comparar(a: unknown, b: unknown, ruta: Paso[], profundo: boolean, emiti
 
 /** El modo de pruebas es de cada equipo: no viaja. */
 function filasDe(d: Datos, k: Clave): ConId[] {
-  if (k !== 'config') return d[k] as unknown as ConId[]
+  if (k !== 'config') return (d[k] ?? []) as unknown as ConId[]
   const { modoPruebas: _, ...config } = d.config
   return [{ id: 'config', ...config }]
 }
@@ -142,10 +143,13 @@ export function aplicarEn(d: unknown, ruta: Paso[], c: Pick<Cambio, 'op' | 'v' |
 
 /** Las listas con fecha se ordenan igual en todos los equipos; las demás usan el lugar que dio el servidor. */
 const POR_FECHA: Partial<Record<Clave, [string, 1 | -1]>> = {
-  cuentas: ['abiertaEn', 1], comandas: ['creadaEn', 1], cajas: ['abiertaEn', -1], turnos: ['inicio', -1], autorizaciones: ['fecha', -1], movimientosStock: ['fecha', -1],
+  cuentas: ['abiertaEn', 1], comandas: ['creadaEn', 1], cajas: ['abiertaEn', -1], turnos: ['inicio', -1], autorizaciones: ['fecha', -1], movimientosStock: ['fecha', -1], compras: ['fecha', -1],
 }
 const MAX_STOCK = 500
 const DIAS_8 = 8 * 86_400_000
+/** Las de los últimos 90 días, las que esperan nota de crédito y las que tienen algo por vencer. */
+const compraVigente = (c: Compra, ahora: number) => ahora - Date.parse(c.fecha) < 90 * 86_400_000 || (c.incompleta && !c.reclamo)
+  || c.lineas.some((l) => l.vence && !c.agotadas?.includes(l.id) && Date.parse(l.vence) > ahora - 30 * 86_400_000)
 
 /** Deja las filas como las tiene el servidor y vuelve a poner encima lo que este equipo aún no envía. */
 export function recibir(d: Datos, filas: Fila[], pendientes: Movimiento[], orden: Record<string, number>, ahora = Date.now()): Partial<Datos> {
@@ -171,7 +175,7 @@ export function recibir(d: Datos, filas: Fila[], pendientes: Movimiento[], orden
       continue
     }
     let lista: ConId[] = []
-    for (const x of d[k] as unknown as ConId[]) {
+    for (const x of filasDe(d, k)) {
       const y = mapa.has(x.id) ? mapa.get(x.id) : x
       mapa.delete(x.id)
       if (y) lista.push(y)
@@ -183,6 +187,7 @@ export function recibir(d: Datos, filas: Fila[], pendientes: Movimiento[], orden
     if (k === 'movimientosStock') lista = lista.slice(0, MAX_STOCK)
     // Lo cerrado hace días queda en el servidor: el celular tiene poco espacio.
     if (k === 'cuentas') lista = lista.filter((c) => !c.cerradaEn || ahora - Date.parse(c.cerradaEn as string) < DIAS_8)
+    if (k === 'compras') lista = (lista as unknown as Compra[]).filter((c) => compraVigente(c, ahora)) as unknown as ConId[]
     ;(nuevo as Objeto)[k] = lista
   }
   if (nuevo.comandas || nuevo.cuentas) {
@@ -216,10 +221,12 @@ export function describir(m: Movimiento): string {
   const [pago, comanda] = [de('cuentas', 'pagos'), de('comandas')]
   if (pago) return `Pago de $${Number(pago.monto).toLocaleString('es-CL')} (${pago.etiqueta})`
   if (comanda) return `Pedido a ${comanda.destino}: ${(comanda.items as { cantidad: number; nombre: string }[]).map((i) => `${i.cantidad} ${i.nombre}`).join(', ')}`
+  const compra = de('compras')
+  if (compra) return `Compra a ${compra.proveedor}${compra.numero ? ` N° ${compra.numero}` : ''}`
   const c = m.cambios.find((x) => x.t === 'cuentas') ?? m.cambios[0]
   const nombres: Record<string, string> = {
     cuentas: 'una cuenta', comandas: 'una comanda', config: 'la configuración', insumos: 'el inventario', productos: 'la carta', categorias: 'la carta',
-    promociones: 'las promociones', mesas: 'el plano', zonas: 'el plano', reservas: 'una reserva', cajas: 'la caja', autorizaciones: 'una autorización', estaciones: 'las estaciones',
+    promociones: 'las promociones', mesas: 'el plano', zonas: 'el plano', reservas: 'una reserva', cajas: 'la caja', autorizaciones: 'una autorización', estaciones: 'las estaciones', compras: 'una compra',
   }
   if (c?.t === 'cuentas' && c.ruta?.[0] === 'estado') return 'Cierre de una cuenta'
   return `Cambio en ${nombres[c?.t] ?? 'los datos'}`

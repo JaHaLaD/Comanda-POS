@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
-    "build:local": "tsc --noEmit && vite build --mode servidor && vite build --config servidor/vite.config.ts",
+    "build:local": "tsc --noEmit && vite build --mode servidor && vite build --config servidor/vite.config.ts && node servidor/copiar-lector.mjs",
     "servidor": "node --disable-warning=ExperimentalWarning dist-local/servidor.mjs",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
@@ -17,14 +17,17 @@
     "fflate": "^0.8.4",
     "immer": "^11.2.26",
     "lucide-react": "^1.96.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0",
     "uqr": "^0.1.3",
     "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@peculiar/x509": "^3.1.0",
     "@tailwindcss/vite": "^4.3.5",
+    "@tesseract.js-data/spa": "^1.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

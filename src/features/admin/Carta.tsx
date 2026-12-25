@@ -1,10 +1,12 @@
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { margenDe } from '../../domain/insumos'
 import type { Componente, Insumo, Opcion, Paso, Producto } from '../../domain/types'
 import { clp, normalizar, plural } from '../../lib/formato'
 import { uid } from '../../lib/id'
 import { useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
+import { CantidadCorta } from './Cantidad'
 import { Boton, BotonIcono, Campo, CampoNumero, Interruptor, Lista, Modal, Pagina, Panel, Vacio } from '../../ui/kit'
 
 export function Carta() {
@@ -14,6 +16,8 @@ export function Carta() {
   const [texto, setTexto] = useState('')
   const q = normalizar(texto.trim())
   const nuevo = (): Producto => ({ id: uid(), nombre: '', categoriaId: s.categorias[0].id, precio: 0, activo: true, pasos: [], componentes: [{ id: uid(), nombre: '', estacionId: s.estaciones[0].id, receta: [] }] })
+  const costoDe = (p: Producto) => p.componentes.flatMap((c) => c.receta).reduce((a, r) => a + r.cantidad * (s.insumos.find((i) => i.id === r.insumoId)?.costo ?? 0), 0)
+  const margen = (p: Producto) => { const c = costoDe(p); return c > 0 ? margenDe(p.precio, c) : undefined }
   const estaciones = (p: Producto) => [...new Set(p.componentes.map((c) => s.estaciones.find((e) => e.id === c.estacionId)?.nombre))].join(' + ')
   return (
     <Pagina titulo="Carta" bajada="Productos, combos, recetas y los pasos que ve el garzón al pedirlos." accion={<div className="flex gap-2"><Boton variante="borde" onClick={() => setCategorias(true)}>Categorías</Boton><Boton onClick={() => { if (!s.categorias.length) { resultado('Primero crea una categoría.'); setCategorias(true) } else setEditar(nuevo()) }}><Plus size={20} /> Nuevo producto</Boton></div>}>
@@ -28,7 +32,7 @@ export function Carta() {
                 <li key={p.id} className="flex items-center gap-2 sm:gap-4">
                   <button type="button" onClick={() => setEditar(p)} className={`flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 text-left ${p.activo ? '' : 'opacity-50'}`}>
                     <span className="min-w-0 flex-1"><strong className="block">{p.nombre}{!p.activo && ' (oculto)'}</strong><span className="block text-sm text-tinta2">{estaciones(p)}{p.pasos.length > 0 && ` · ${plural(p.pasos.length, 'paso', 'pasos')}`}</span></span>
-                    <span className="cifra font-bold">{clp(p.precio)}</span>
+                    <span className="cifra text-right font-bold">{clp(p.precio)}{margen(p) !== undefined && <span className={`block text-sm ${margen(p)! < 30 ? 'text-peligro' : 'font-normal text-tinta2'}`}>Margen {margen(p)}%</span>}</span>
                   </button>
                   <Boton tam="sm" variante={p.agotadoManual ? 'peligro' : 'suave'} aria-pressed={!!p.agotadoManual} onClick={() => s.alternarAgotado(p.id)}>{p.agotadoManual ? 'Agotado' : 'Disponible'}</Boton>
                 </li>
@@ -99,7 +103,7 @@ function Editor({ inicial, onCerrar }: { inicial: Producto; onCerrar: () => void
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo etiqueta="Nombre" value={p.nombre} maxLength={60} onChange={(e) => setP({ ...p, nombre: e.target.value })} />
-        <CampoNumero etiqueta="Precio" valor={p.precio} onValor={(precio) => setP({ ...p, precio })} ayuda={costo ? `Costo de receta ${clp(Math.round(costo))}${p.precio ? `, ${Math.round((costo / p.precio) * 100)}% del precio` : ''}` : undefined} />
+        <CampoNumero etiqueta="Precio" valor={p.precio} onValor={(precio) => setP({ ...p, precio })} ayuda={costo ? `Costo de receta ${clp(Math.round(costo))}${p.precio ? ` · margen ${margenDe(p.precio, costo)}% sin IVA` : ''}` : undefined} />
         <Lista etiqueta="Categoría" value={p.categoriaId} onChange={(e) => setP({ ...p, categoriaId: e.target.value })}>{s.categorias.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</Lista>
         <Campo etiqueta="Descripción (opcional)" value={p.descripcion ?? ''} maxLength={90} onChange={(e) => setP({ ...p, descripcion: e.target.value || undefined })} />
       </div>
@@ -116,10 +120,9 @@ function Editor({ inicial, onCerrar }: { inicial: Producto; onCerrar: () => void
               {esCombo && <BotonIcono titulo="Quitar componente" onClick={() => setP({ ...p, componentes: p.componentes.filter((x) => x.id !== c.id), pasos: p.pasos.map((x) => (x.componenteId === c.id ? { ...x, componenteId: undefined } : x)) })}><Trash2 size={19} /></BotonIcono>}
             </div>
             {c.receta.map((r, i) => (
-              <div key={i} className="mt-2 flex items-center gap-2">
-                <ElegirInsumo insumos={s.insumos} valor={r.insumoId} onCambio={(insumoId) => comp(c.id, { receta: c.receta.map((x, k) => (k === i ? { ...x, insumoId } : x)) })} />
-                <input aria-label="Cantidad" inputMode="numeric" value={r.cantidad || ''} onChange={(e) => comp(c.id, { receta: c.receta.map((x, k) => (k === i ? { ...x, cantidad: numero(e.target.value) } : x)) })} className={`${CORTO} cifra w-20 text-right`} />
-                <span className="w-6 text-sm text-tinta2">{s.insumos.find((x) => x.id === r.insumoId)?.unidad}</span>
+              <div key={i} className="mt-2 flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                <ElegirInsumo insumos={s.insumos} valor={r.insumoId} onCambio={(insumoId) => comp(c.id, { receta: c.receta.map((x, k) => (k === i ? { insumoId, cantidad: x.cantidad } : x)) })} />
+                <CantidadCorta key={r.insumoId} etiqueta="Cantidad" insumo={s.insumos.find((x) => x.id === r.insumoId)} valor={r} onCambio={(v) => comp(c.id, { receta: c.receta.map((x, k) => (k === i ? { insumoId: x.insumoId, ...v } : x)) })} />
                 <BotonIcono titulo="Quitar insumo" onClick={() => comp(c.id, { receta: c.receta.filter((_, k) => k !== i) })}><Trash2 size={18} /></BotonIcono>
               </div>
             ))}
@@ -160,7 +163,7 @@ function Editor({ inicial, onCerrar }: { inicial: Producto; onCerrar: () => void
 }
 
 const ElegirInsumo = ({ insumos, valor, onCambio, vacio }: { insumos: Insumo[]; valor: string; onCambio: (id: string) => void; vacio?: string }) => (
-  <select aria-label="Insumo" value={valor} onChange={(e) => onCambio(e.target.value)} className={`${CORTO} min-w-0 flex-1`}>
+  <select aria-label="Insumo" value={valor} onChange={(e) => onCambio(e.target.value)} className={`${CORTO} min-w-28 flex-1`}>
     {vacio && <option value="">{vacio}</option>}
     {insumos.map((i) => <option key={i.id} value={i.id}>{i.nombre}</option>)}
   </select>
@@ -199,9 +202,9 @@ function PasoEditor({ paso, previos, componentes, insumos, onCambio, onOpciones,
         <div key={o.id} className="mt-2 flex flex-wrap items-center gap-2 border-t border-linea pt-2">
           <input aria-label="Opción" placeholder="Opción" value={o.nombre} onChange={(e) => op(o.id, { nombre: e.target.value })} className={`${CORTO} min-w-32 flex-1`} />
           <label className="flex items-center gap-1 text-sm">+$<input aria-label="Precio extra" inputMode="numeric" placeholder="0" value={o.precio || ''} onChange={(e) => op(o.id, { precio: numero(e.target.value) })} className={`${CORTO} cifra w-20 text-right`} /></label>
-          <span className="flex min-w-48 flex-1 items-center gap-2">
-            <ElegirInsumo insumos={insumos} valor={o.insumoId ?? ''} vacio="Sin insumo" onCambio={(id) => op(o.id, id ? { insumoId: id, cantidad: o.cantidad || 1 } : { insumoId: undefined, cantidad: undefined })} />
-            {o.insumoId && <><input aria-label="Cantidad de insumo" inputMode="numeric" value={o.cantidad || ''} onChange={(e) => op(o.id, { cantidad: numero(e.target.value) })} className={`${CORTO} cifra w-16 text-right`} /><span className="text-sm text-tinta2">{insumos.find((i) => i.id === o.insumoId)?.unidad}</span></>}
+          <span className="flex min-w-60 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap">
+            <ElegirInsumo insumos={insumos} valor={o.insumoId ?? ''} vacio="Sin insumo" onCambio={(id) => op(o.id, id ? { insumoId: id, cantidad: o.cantidad || 1, medida: undefined } : { insumoId: undefined, cantidad: undefined, medida: undefined })} />
+            {o.insumoId && <CantidadCorta key={o.insumoId} etiqueta="Cantidad de insumo" insumo={insumos.find((i) => i.id === o.insumoId)} valor={{ cantidad: o.cantidad ?? 0, medida: o.medida }} onCambio={(v) => op(o.id, { medida: undefined, ...v })} />}
           </span>
           <BotonIcono titulo="Quitar opción" disabled={paso.opciones.length === 1} onClick={() => onOpciones(paso.opciones.filter((x) => x.id !== o.id))}><Trash2 size={18} /></BotonIcono>
         </div>
