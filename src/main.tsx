@@ -5,6 +5,7 @@ import { registerSW } from 'virtual:pwa-register'
 import { App } from './App'
 import type { Usuario } from './domain/types'
 import './index.css'
+import { recargarCuandoSePueda } from './lib/version'
 import { LOCAL } from './nube/modo'
 import { useStore } from './store'
 import { quitarVinculoViejo, vinculado } from './store/almacen'
@@ -15,5 +16,5 @@ if (!LOCAL && vinculado()) {
   useStore.getState().volverAEquipoSolo(previo.usuarios ?? [])
 }
 
-registerSW({ immediate: true })
+registerSW({ immediate: true, onNeedReload: recargarCuandoSePueda })
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

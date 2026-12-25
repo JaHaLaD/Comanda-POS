@@ -2,6 +2,7 @@ import { ArrowLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { entrar, refrescarEquipo } from '../../nube/equipo'
 import { hora } from '../../lib/formato'
+import { listaDePersonas } from '../../lib/version'
 import { useStore } from '../../store'
 import { PIN_PRUEBA } from '../../store/seed'
 import { useTema } from '../../ui/hooks'
@@ -13,6 +14,7 @@ export function Acceso() {
   const { usuarios, perfiles, turnos, config } = useStore()
   const [id, setId] = useState<string | null>(null)
   useEffect(() => { void refrescarEquipo() }, [])
+  useEffect(() => { listaDePersonas(!id); return () => listaDePersonas(false) }, [id])
   const elegido = usuarios.find((u) => u.id === id)
   const turno = (u: string) => turnos.find((t) => t.usuarioId === u && !t.fin)
 
