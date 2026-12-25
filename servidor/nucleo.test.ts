@@ -265,14 +265,36 @@ describe('sincronizar con el servidor del local', () => {
 
   it('un garzón une mesas sin editar el plano, y el otro equipo lo ve con los mismos colores', () => {
     const r = a.getState().abrirMesa('m-8', ['x', 'y', 'z'], undefined, { 'm-4': 1 }) as { id: string }
-    sinc(a); sinc(b)
+    expect(sinc(a)).toEqual([]); sinc(b)
     expect(cuenta(b, r.id).prestamos).toEqual(cuenta(a, r.id).prestamos)
     expect(cuenta(b, r.id).comensales.map((c) => c.color)).toEqual(cuenta(a, r.id).comensales.map((c) => c.color))
     expect(b.getState().sumarMesas(r.id, { 'm-4': 1 })).toBeUndefined()
     b.getState().devolverMesa(r.id, 'm-4')
-    sinc(b); sinc(a)
+    expect([...sinc(b), ...sinc(a)]).toEqual([])
     expect(cuenta(a, r.id).prestamos).toEqual([])
-    expect(a.getState().sinc.rechazos).toEqual([])
+  })
+
+  it('mover una unidad ya enviada llega al otro equipo; dos a la vez no duplican y no se puede inventar', () => {
+    const id = abrir(a, 'm-7'); pedir(a, id); pedir(a, id); pedir(a, id); a.getState().enviarComanda(id); sinc(a); sinc(b)
+    const l = cuenta(a, id).lineas[0]
+    expect(l.cantidad).toBe(3)
+    const g = cuenta(a, id).comensales
+    const destino = l.comensalId === null ? g[0].id : null
+    expect(a.getState().moverLinea(id, l.id, destino, 1)).toBeUndefined()
+    expect(b.getState().moverLinea(id, l.id, destino, 2)).toBeUndefined()
+    expect(sinc(a)).toEqual([])
+    expect(sinc(b)).toHaveLength(1)
+    sinc(a)
+    for (const t of [a, b]) expect(cuenta(t, id).lineas.map((x) => x.cantidad).sort()).toEqual([1, 2])
+    const falso = { ...cuenta(a, id).lineas[0], id: 'falsa', cantidad: 1, separadaDe: l.id }
+    const mov = (...cambios: object[]) => enviar(EA, [{ id: Math.random().toString(), fecha: 'x', usuarioId: '#01', cambios }], 1e12).rechazos[0]?.motivo
+    const alta = (v: object) => ({ t: 'cuentas', id, op: 'alta', ruta: ['lineas', { id: 'falsa' }], v })
+    const pon = (campo: string, v: unknown) => ({ t: 'cuentas', id, op: 'poner', ruta: ['lineas', { id: l.id }, campo], v })
+    expect(mov(alta(falso))).toMatch(/movido o anulado/)
+    expect(mov(alta({ ...falso, precioUnit: 1 }), pon('cantidad', 1))).toMatch(/movido o anulado/)
+    expect(mov(alta({ ...falso, descuento: 500 }), pon('cantidad', 1))).toMatch(/movido o anulado/)
+    expect(mov(alta({ ...falso, cantidad: -1 }), pon('cantidad', 3))).toMatch(/movido o anulado/)
+    expect(mov(pon('cantidad', 1))).toMatch(/ya había/)
   })
 
   it('un equipo aprobado pero alterado no puede robar', () => {

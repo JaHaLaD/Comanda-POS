@@ -1,5 +1,5 @@
 import {
-  activos, borradores, brutoLinea, cobrables, congelarCompartidos, crearLinea, destinoDe, participantes, saldoCuenta, saldos,
+  activos, borradores, brutoLinea, cobrables, congelarCompartidos, crearLinea, destinoDe, mismoPedido, participantes, raizDe, saldoCuenta, saldos, separar,
   totalLinea, vincularPadrino,
 } from '../domain/cuenta'
 import { colorNuevo, conColores } from '../domain/colores'
@@ -136,11 +136,7 @@ export const sliceCuentas = (set: Set, get: Get) => {
       }
       editar(id, (d, e) => {
         const nueva = crearLinea(prod, { ...o, cantidad }, e.promociones, new Date())
-        const igual = d.lineas.find(
-          (l) => l.estado === 'borrador' && l.productoId === prod.id && l.comensalId === nueva.comensalId && l.nota === nueva.nota &&
-            l.precioUnit === nueva.precioUnit && l.promo?.id === nueva.promo?.id && !l.descuento &&
-            l.mods.map((m) => m.pasoId + m.opcionId).join() === nueva.mods.map((m) => m.pasoId + m.opcionId).join(),
-        )
+        const igual = d.lineas.find((l) => mismoPedido(l, nueva))
         if (igual) igual.cantidad += cantidad
         else d.lineas.push(nueva)
         aplicar2x1(d.lineas)
@@ -168,13 +164,31 @@ export const sliceCuentas = (set: Set, get: Get) => {
         const l = c.lineas.find((x) => x.id === lineaId)
         if (l?.estado === 'borrador') l.nota = nota.trim() || undefined
       }),
-    moverLinea(id: string, lineaId: string, comensalId: string | null): Fallo {
+    /** Sin cantidad se mueve completa. */
+    moverLinea(id: string, lineaId: string, comensalId: string | null, cantidad?: number): Fallo {
       const c = cuentaDe(get(), id)
-      if (!c) return
+      const actual = c?.lineas.find((x) => x.id === lineaId)
+      if (!c || !actual || actual.estado === 'anulada') return 'Ese producto ya no está en el pedido.'
+      const n = cantidad ?? actual.cantidad
+      if (n < 1 || n > actual.cantidad) return 'Ya no quedan tantas unidades para mover.'
+      if (comensalId === actual.comensalId) return
+      const nuevaId = uid()
       const cambio = (d: Cuenta) => {
-        const l = d.lineas.find((x) => x.id === lineaId)!
+        let l = d.lineas.find((x) => x.id === lineaId)!
+        if (n < l.cantidad) {
+          const nueva = separar(l, n, nuevaId)
+          if (l.estado === 'comandada') nueva.separadaDe = raizDe(l)
+          d.lineas.splice(d.lineas.indexOf(l) + 1, 0, nueva)
+          l = d.lineas.find((x) => x.id === nuevaId)!
+        }
         l.comensalId = comensalId
         l.compartidaEntre = undefined
+        const igual = d.lineas.find((x) => x.id !== l.id && mismoPedido(x, l))
+        if (igual) {
+          igual.cantidad += l.cantidad
+          d.lineas = d.lineas.filter((x) => x.id !== l.id)
+        }
+        aplicar2x1(d.lineas)
         if (!comensalId && d.pagos.length && l.estado === 'comandada') l.compartidaEntre = participantes(d, l)
       }
       if (dejariaSobrepago(c, cambio)) return MSJ_SOBREPAGO
@@ -213,32 +227,20 @@ export const sliceCuentas = (set: Set, get: Get) => {
           x.motivoAnulacion = motivo
           return
         }
-        const queda = (x.cantidad - cantidad) / x.cantidad
-        const parte = (n: number) => Math.round(n * queda)
-        d.lineas.push({
-          ...x, id: anuladaId, cantidad, estado: 'anulada', motivoAnulacion: motivo,
-          descuento: x.descuento - parte(x.descuento), descuentoPromo: x.descuentoPromo - parte(x.descuentoPromo),
-          ...(x.descuentoCuenta && { descuentoCuenta: x.descuentoCuenta - parte(x.descuentoCuenta) }),
-          insumos: x.insumos.map((i) => ({ ...i, cantidad: i.cantidad * (1 - queda) })),
-        })
-        x.descuento = parte(x.descuento)
-        if (x.descuentoCuenta) x.descuentoCuenta = parte(x.descuentoCuenta)
-        x.descuentoPromo = parte(x.descuentoPromo)
-        x.insumos = x.insumos.map((i) => ({ ...i, cantidad: i.cantidad * queda }))
-        x.cantidad -= cantidad
+        d.lineas.push({ ...separar(x, cantidad, anuladaId), estado: 'anulada', motivoAnulacion: motivo })
       }
       if (dejariaSobrepago(c, cambio)) return MSJ_SOBREPAGO
       editar(id, (d, e) => {
         usarAutorizacion(e, autId)
         cambio(d)
-        const items = e.comandas.flatMap((k) => k.items).filter((i) => i.lineaId === lineaId)
+        const items = e.comandas.flatMap((k) => k.items).filter((i) => i.lineaId === raizDe(l) && i.estado !== 'anulado')
         const sinEmpezar = items.every((i) => i.estado === 'pendiente')
         const an = d.lineas.find((k) => k.id === anuladaId)!
         if (sinEmpezar) for (const i of an.insumos) moverStock(e, i.insumoId, i.bodegaId, i.cantidad, `Anulación: ${an.nombre}`)
         for (const k of e.comandas)
           for (const i of [...k.items]) {
-            if (i.lineaId !== lineaId) continue
-            if (anuladaId === lineaId) i.estado = 'anulado'
+            if (i.lineaId !== raizDe(l) || i.estado === 'anulado') continue
+            if (i.cantidad <= cantidad) i.estado = 'anulado'
             else {
               i.cantidad -= cantidad
               k.items.push({ ...i, id: uid(), lineaId: anuladaId, cantidad, estado: 'anulado' })

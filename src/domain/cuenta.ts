@@ -50,6 +50,30 @@ export function descuentosDeCuenta(ls: Linea[]): { motivo: string; monto: number
   return [...m].map(([motivo, monto]) => ({ motivo, monto }))
 }
 
+/** Las unidades de un producto se pueden repartir en varias líneas; en la comanda siguen siendo una sola. */
+export const raizDe = (l: Linea) => l.separadaDe ?? l.id
+/** Saca «n» unidades a una línea nueva. Lo que se cobra y lo que se gastó de bodega, entre las dos, no cambia. */
+export function separar(l: Linea, n: number, id: string): Linea {
+  const queda = (l.cantidad - n) / l.cantidad
+  const parte = (x: number) => Math.round(x * queda)
+  const nueva: Linea = {
+    ...l, id, cantidad: n, descuento: l.descuento - parte(l.descuento), descuentoPromo: l.descuentoPromo - parte(l.descuentoPromo),
+    ...(l.descuentoCuenta && { descuentoCuenta: l.descuentoCuenta - parte(l.descuentoCuenta) }),
+    insumos: l.insumos.map((i) => ({ ...i, cantidad: i.cantidad * (1 - queda) })),
+  }
+  l.descuento = parte(l.descuento)
+  l.descuentoPromo = parte(l.descuentoPromo)
+  if (l.descuentoCuenta) l.descuentoCuenta = parte(l.descuentoCuenta)
+  l.insumos = l.insumos.map((i) => ({ ...i, cantidad: i.cantidad * queda }))
+  l.cantidad -= n
+  return nueva
+}
+/** Dos líneas por enviar que son el mismo pedido de la misma persona. */
+export const mismoPedido = (a: Linea, b: Linea) =>
+  a.estado === 'borrador' && b.estado === 'borrador' && a.productoId === b.productoId && a.comensalId === b.comensalId && a.nota === b.nota &&
+  a.precioUnit === b.precioUnit && a.promo?.id === b.promo?.id && !a.descuento && !b.descuento &&
+  a.mods.map((m) => m.pasoId + m.opcionId).join() === b.mods.map((m) => m.pasoId + m.opcionId).join()
+
 export const borradores = (c: Cuenta) => c.lineas.filter((l) => l.estado === 'borrador')
 export const vigentes = (c: Cuenta) => c.lineas.filter((l) => l.estado !== 'anulada')
 

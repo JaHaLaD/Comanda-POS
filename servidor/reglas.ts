@@ -1,4 +1,4 @@
-import { saldoCuenta } from '../src/domain/cuenta'
+import { raizDe, saldoCuenta } from '../src/domain/cuenta'
 import type { Autorizacion, Cuenta, Linea, Pago, Permiso, PermisoAutorizacion } from '../src/domain/types'
 import type { Cambio, Movimiento } from '../src/domain/movimientos'
 
@@ -25,6 +25,20 @@ const POR_TABLA: Partial<Record<string, Permiso[]>> = {
   config: ['configurar'], estaciones: ['configurar'], categorias: ['carta', 'configurar'], productos: ['carta', 'configurar'], promociones: ['promos', 'carta', 'configurar'],
   reservas: ['reservas', 'mesas'], cajas: ['caja'], cuentas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'configurar'],
   comandas: ['mesas', 'venta_rapida', 'pedidos', 'cobrar', 'produccion', 'configurar'],
+}
+
+/** Todo lo que no puede cambiar al repartir un producto entre personas: unidades, precio, rebajas e insumos. */
+function huella(lineas: Linea[], raiz: string): string {
+  const ls = lineas.filter((l) => raizDe(l) === raiz && l.estado === 'comandada')
+  if (ls.some((l) => !(Number.isInteger(l.cantidad) && l.cantidad > 0 && l.descuento >= 0 && l.descuentoPromo >= 0 && (l.descuentoCuenta ?? 0) >= 0))) return 'no válido'
+  const suma = (f: (l: Linea) => number) => ls.reduce((a, l) => a + f(l), 0)
+  const insumos: Record<string, number> = {}
+  for (const i of ls.flatMap((l) => l.insumos)) insumos[`${i.insumoId}|${i.bodegaId}`] = (insumos[`${i.insumoId}|${i.bodegaId}`] ?? 0) + i.cantidad
+  const iguales = new Set(ls.map((l) => JSON.stringify([l.productoId, l.nombre, l.precioLista, l.precioUnit, l.mods, l.promo ?? null, l.nota ?? null, !!l.consumoPersonal])))
+  return JSON.stringify([
+    [...iguales], suma((l) => l.cantidad), suma((l) => l.descuento), suma((l) => l.descuentoPromo), suma((l) => l.descuentoCuenta ?? 0),
+    Object.entries(insumos).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, n]) => [k, n.toFixed(4)]),
+  ])
 }
 
 /** Se llama antes de aplicar, con los datos como están. Devuelve lo que hay que revisar cuando ya se aplicó. */
@@ -55,6 +69,17 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
   }
   const surte = m.cambios.some((c) => c.t === 'comandas' && c.op === 'alta' && !c.ruta?.length) || usa.has('aut_anular')
   const cierran = new Set<string>()
+  // Mover parte de lo ya enviado a otra persona: se permite si al terminar hay exactamente lo mismo que antes.
+  const repartos = new Map<string, { cuenta: string; raiz: string; antes: string }>()
+  if (!usa.has('aut_anular'))
+    for (const c of m.cambios) {
+      const l = c.v as Linea | undefined
+      if (c.t !== 'cuentas' || campo(c) !== 'lineas' || c.op !== 'alta' || c.ruta!.length !== 2 || l?.estado !== 'comandada' || !l.separadaDe) continue
+      if (movida('lineas', l, ['estado', 'cantidad', 'separadaDe'])) continue
+      const previas = x.leer('cuentas', c.id)?.datos.lineas as Linea[] | undefined
+      repartos.set(`${c.id}|${l.separadaDe}`, { cuenta: c.id, raiz: l.separadaDe, antes: huella(previas ?? [], l.separadaDe) })
+    }
+  const enReparto = (cuenta: string, l?: Linea) => !!l && l.estado === 'comandada' && repartos.has(`${cuenta}|${raizDe(l)}`)
 
   for (const c of m.cambios) {
     const [k, entera] = [campo(c), !c.ruta?.length]
@@ -108,6 +133,7 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
         exigir(c.op === 'alta', 'El cambio no es válido.')
         const l = c.v as Linea
         if (movida('lineas', l, ['estado', 'cantidad', 'descuento', 'descuentoPromo', 'consumoPersonal', 'precioUnit'])) continue
+        if (enReparto(c.id, l)) continue
         exigir(l.cantidad > 0 && l.precioUnit >= 0 && l.descuento >= 0 && l.descuentoPromo >= 0, 'El producto no es válido.')
         if (l.estado !== 'borrador') aprobado('Anular necesita una aprobación.', 'aut_anular')
         if (l.descuento && !usa.has('aut_anular')) aprobado('El descuento necesita una aprobación.', 'aut_descuento')
@@ -116,6 +142,8 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
       continue
     }
     const que = c.ruta![2] as string
+    if (c.op === 'poner' && ['cantidad', 'descuento', 'descuentoPromo', 'descuentoCuenta', 'insumos'].includes(que) && enReparto(c.id, previaLinea)) continue
+    exigir(que !== 'separadaDe', 'El cambio no es válido.')
     exigir(!FIJOS.includes(que), 'El precio de un pedido no se puede cambiar.')
     if (['descuento', 'motivoDescuento', 'descuentoCuenta', 'motivoCuenta'].includes(que)) aprobado('El descuento necesita una aprobación.', 'aut_descuento', 'aut_anular')
     if (que === 'consumoPersonal') aprobado('El consumo de personal necesita una aprobación.', 'aut_consumo_personal')
@@ -124,6 +152,8 @@ export function revisar(m: Movimiento, x: Contexto): () => void {
     if (['cantidad', 'descuentoPromo', 'insumos'].includes(que) && previaLinea && previaLinea.estado !== 'borrador' && !usa.has('aut_anular')) throw new Rechazo(YA_ENVIADO)
   }
   return () => {
+    for (const r of repartos.values())
+      exigir(huella((x.leer('cuentas', r.cuenta)?.datos.lineas ?? []) as Linea[], r.raiz) === r.antes, 'Otra persona ya había movido o anulado parte de ese producto.')
     for (const id of cierran) {
       const f = x.leer('cuentas', id)
       if (!f || f.borrado) continue

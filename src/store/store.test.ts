@@ -257,3 +257,36 @@ it('separa el descuento de un producto del de toda la cuenta, también al anular
   const vivas = cuenta(id).lineas.filter((x) => x.estado !== 'anulada').map(desglose)
   expect(vivas.reduce((a, d) => a + d.bruto - d.promo - d.item - d.cuenta, 0)).toBe(totalCuenta(cuenta(id)))
 })
+
+describe('mover solo algunas unidades', () => {
+  const [A, B] = [0, 1]
+  const tres = (enviar: boolean) => {
+    const id = abrir('m-1', 'a', 'b')
+    const g = cuenta(id).comensales.map((c) => c.id)
+    S().agregarProducto(id, prod('corona'), { comensalId: g[A], cantidad: 3 })
+    if (enviar) S().enviarComanda(id)
+    return { id, g, l: cuenta(id).lineas[0] }
+  }
+  const reparto = (id: string) => cuenta(id).lineas.filter((l) => l.estado !== 'anulada').map((l) => [cuenta(id).comensales.findIndex((c) => c.id === l.comensalId), l.cantidad])
+  it('por enviar: 1 de 3 pasa a la otra persona y se junta con lo que ya tenía', () => {
+    const { id, g, l } = tres(false)
+    S().agregarProducto(id, prod('corona'), { comensalId: g[B] })
+    expect(S().moverLinea(id, l.id, g[B], 1)).toBeUndefined()
+    expect(reparto(id)).toEqual([[A, 2], [B, 2]])
+    expect(S().moverLinea(id, l.id, g[B], 3)).toMatch(/unidades/)
+  })
+  it('enviado: no cambia el total, el stock ni la comanda, y cada parte se anula por separado', () => {
+    const { id, g, l } = tres(true)
+    const total = totalCuenta(cuenta(id)); const bodega = JSON.stringify(S().insumos); const comanda = JSON.stringify(S().comandas)
+    expect(S().moverLinea(id, l.id, g[B], 1)).toBeUndefined()
+    expect(reparto(id)).toEqual([[A, 2], [B, 1]])
+    expect([totalCuenta(cuenta(id)), JSON.stringify(S().insumos), JSON.stringify(S().comandas)]).toEqual([total, bodega, comanda])
+    const movida = cuenta(id).lineas.find((x) => x.comensalId === g[B])!
+    expect(S().anularLinea(id, movida.id, 1, 'x', aut('aut_anular'))).toBeUndefined()
+    const items = () => S().comandas.at(-1)!.items.map((i) => [i.cantidad, i.estado])
+    expect(items()).toEqual([[2, 'pendiente'], [1, 'anulado']])
+    expect(S().anularLinea(id, l.id, 2, 'x', aut('aut_anular'))).toBeUndefined()
+    expect(items()).toEqual([[2, 'anulado'], [1, 'anulado']])
+    expect(totalCuenta(cuenta(id))).toBe(0)
+  })
+})

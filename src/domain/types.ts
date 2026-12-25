@@ -257,6 +257,8 @@ export interface Linea {
   descuentoPromo: number
   descuento: number
   motivoDescuento?: string
+  /** Si se separó de otra línea ya enviada al mover unidades: la línea que figura en la comanda. */
+  separadaDe?: string
   /** Parte de «descuento» que viene de un descuento a toda la cuenta. */
   descuentoCuenta?: number
   motivoCuenta?: string

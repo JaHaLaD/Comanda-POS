@@ -16,6 +16,12 @@ export const Punto = ({ cuenta, id, n }: { cuenta: Cuenta; id: string; n?: numbe
     {n}<span className="sr-only"> {nombre(cuenta, id)}</span>
   </span>
 )
+/** Un solo círculo con los colores de todos los que comparten, como una torta. */
+export function fondoTonos(cuenta: Cuenta, ids: string[]): CSSProperties {
+  const color = (id: string) => { const [h, s] = tonoDe(cuenta.comensales, id); return `hsl(${h} ${s}% 62% / .42)` }
+  const paso = 360 / ids.length
+  return { background: `conic-gradient(${ids.map((id, i) => `${color(id)} ${i * paso}deg ${(i + 1) * paso}deg`).join(', ')}), var(--panel)` }
+}
 /** Un círculo por cada persona que comparte. */
 export function Puntos({ cuenta, ids, n = 1 }: { cuenta: Cuenta; ids: string[]; n?: number }) {
   const ver = ids.length > MAX ? ids.slice(0, MAX - 1) : ids
