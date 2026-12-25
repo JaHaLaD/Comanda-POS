@@ -8,7 +8,7 @@ const [fase, memoria] = process.argv.slice(2)
 const ok = (v, que) => { if (!v) { console.error(`FALLA · ${que}`); process.exit(1) } console.log(`ok · ${que}`) }
 const m = fase === 'crear' ? {} : JSON.parse(readFileSync(memoria, 'utf8'))
 const pedir = async (f, datos) => {
-  const r = await fetch(`${PC}/api/${f}`, datos && { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: PC, Cookie: m.cookie ?? '' }, body: JSON.stringify(datos) })
+  const r = await fetch(`${PC}/api/${f}`, datos ? { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: PC, Cookie: m.cookie ?? '' }, body: JSON.stringify(datos) } : { headers: { Cookie: m.cookie ?? '' } })
   const c = r.headers.get('set-cookie')
   if (c) m.cookie = c.split(';')[0]
   return r.json()
@@ -27,6 +27,7 @@ if (fase === 'crear') {
   ok(!(await pedir('estado')).primero, 'nadie más entra sin código')
   const token = await entrar()
   ok(token, 'valida el PIN')
+  ok((await pedir('estado')).local, 'cada envío sabe a qué local pertenece')
   const { codigo } = await pedir('equipos_codigo', await deEste({ p_token: token }))
   const ip = Object.values(networkInterfaces()).flat().find((x) => x.family === 'IPv4' && !x.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(x.address))?.address
   ok(ip, `tiene dirección de red (${ip})`)
