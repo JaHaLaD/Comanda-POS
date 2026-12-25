@@ -4,6 +4,8 @@ import { conectar, crearLocal, desvincular, terminarVinculo } from '../../nube/e
 import { useEstadoNube } from '../../layout/EstadoNube'
 import { fechaHora, plural } from '../../lib/formato'
 import { activarSinc, hayDatosEnLaNube, sincronizarAhora } from '../../nube/sincronizar'
+import { LOCAL } from '../../nube/modo'
+import { Servidor } from './Servidor'
 import { nombreUsuario, useStore, useUsuario } from '../../store'
 import { vinculado } from '../../store/almacen'
 import { avisar, confirmar } from '../../ui/avisos'
@@ -13,6 +15,7 @@ export function Nube() {
   const [abierto, setAbierto] = useState(false)
   const activa = useStore((s) => s.sinc.activa)
   const pendientes = useStore((s) => s.sinc.cola.length)
+  if (LOCAL) return <div className="space-y-4"><Compartidos /><Servidor /></div>
   if (vinculado())
     return (
       <div className="space-y-4">
@@ -96,7 +99,7 @@ function Compartidos() {
       <Panel titulo="Datos compartidos" bajada={estado.detalle}>
         <p className={`flex items-center gap-2 font-bold ${estado.atencion ? 'text-peligro' : 'text-libre-tx'}`}><estado.Icono size={20} /> {estado.texto}</p>
         <p className="mb-2 text-sm text-tinta2">{ultima ? `Última conexión: ${fechaHora(new Date(ultima).toISOString())}` : 'Conectando por primera vez…'}</p>
-        <Interruptor titulo="Operación 100% Local" detalle="Guarda todo solo en este equipo. Con internet, el PIN se sigue validando en el servidor." activo={soloLocal} onCambio={cambiar} />
+        <Interruptor titulo="Operación 100% Local" detalle="Guarda todo solo en este equipo. Mientras haya conexión, el PIN se sigue validando en el servidor." activo={soloLocal} onCambio={cambiar} />
         {cola.length > 2000 && <p className="mt-2 font-semibold text-peligro">Hay muchos cambios sin enviar. Conéctate pronto: el espacio de este equipo es limitado.</p>}
         {!soloLocal && (
           <Boton variante="borde" className="mt-3 w-full" disabled={ocupado} onClick={async () => { setOcupado(true); await sincronizarAhora(); setOcupado(false) }}>

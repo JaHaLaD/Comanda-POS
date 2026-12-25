@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Package, Printer, Receipt, RotateCcw, Store, Trash2, Upload, Waypoints, type LucideIcon,
+  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Package, Printer, Receipt, RotateCcw, Server, Store, Trash2, Upload, Waypoints, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
@@ -7,6 +7,7 @@ import { frasesDe } from '../../domain/notas'
 import type { Canal, Config, TipoLocal } from '../../domain/types'
 import { soloDatos, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
+import { LOCAL } from '../../nube/modo'
 import { vinculado } from '../../store/almacen'
 import { Nube } from './Nube'
 import { guardarImprimeAlEnviar, imprimeAlEnviar } from '../produccion/Comandas'
@@ -44,7 +45,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
     { id: 'cobro', nombre: 'Propinas, comprobantes y jornada', Icono: Receipt },
   ] },
   { nombre: 'Este equipo', secciones: [
-    { id: 'nube', nombre: 'Nube', Icono: Cloud },
+    LOCAL ? { id: 'nube', nombre: 'Servidor y equipos', Icono: Server } : { id: 'nube', nombre: 'Nube', Icono: Cloud },
     { id: 'impresion', nombre: 'Impresión', Icono: Printer },
     { id: 'respaldo', nombre: 'Pruebas y respaldo', Icono: DatabaseBackup },
   ] },

@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
 import { Acceso } from './features/acceso/Acceso'
+import { Puerta } from './features/acceso/Puerta'
 import { Cobro } from './features/cobro/Cobro'
 import { Pedido } from './features/pedido/Pedido'
 import { Armazon } from './layout/Armazon'
 import { MODULOS, moduloVisible } from './layout/modulos'
+import { usePuerta } from './nube/local'
 import { vigilar } from './nube/sincronizar'
 import { useStore, useUsuario, usePuede } from './store'
 import { eventoSinEspacio } from './store/almacen'
@@ -20,9 +22,10 @@ export function App() {
   }, [])
   useEffect(vigilar, [])
   const usuario = useUsuario()
+  const adentro = usePuerta((p) => p.estado === 'listo')
   return (
     <>
-      {usuario?.activo ? <Contenido key={usuario.id} /> : <Acceso />}
+      {!adentro ? <Puerta /> : usuario?.activo ? <Contenido key={usuario.id} /> : <Acceso />}
       <CapaAutorizacion />
       <CapaAvisos />
     </>

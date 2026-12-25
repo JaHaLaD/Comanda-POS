@@ -33,6 +33,15 @@ const CLAVE_PREVIO = 'comanda-equipo-previo'
 export const vinculado = () => localStorage.getItem(CLAVE_VINCULO) === 'si'
 export const marcarVinculado = (v: boolean) => (v ? localStorage.setItem(CLAVE_VINCULO, 'si') : localStorage.removeItem(CLAVE_VINCULO))
 
+/** A qué local pertenecen los datos de este equipo (solo con Comanda Servidor). */
+const CLAVE_LOCAL = 'comanda-local'
+export const leerLocal = () => localStorage.getItem(CLAVE_LOCAL)
+export const guardarLocal = (id: string) => localStorage.setItem(CLAVE_LOCAL, id)
+/** Borra de este equipo todo lo de Comanda. */
+export function olvidarTodo(): void {
+  for (const c of [localStorage, sessionStorage]) for (const k of Object.keys(c)) if (k.startsWith('comanda')) c.removeItem(k)
+}
+
 /** Prueba de que el servidor aceptó el PIN de quien usa esta pestaña. */
 export const leerToken = () => sessionStorage.getItem(CLAVE_TOKEN)
 export const guardarToken = (t: string | null) =>

@@ -1,0 +1,98 @@
+import { create } from 'zustand'
+import { cargaInicial } from '../domain/movimientos'
+import { puede } from '../domain/permisos'
+import type { Perfil, Usuario } from '../domain/types'
+import { useStore } from '../store'
+import { guardarLocal, leerLocal, marcarVinculado, olvidarTodo, vinculado } from '../store/almacen'
+import type { Fallo } from '../store/base'
+import { sinVentas } from '../store/sinc'
+import { olvidarPin } from './sinConexion'
+import { LOCAL, SIN_SERVIDOR } from './modo'
+
+/** Conversación con Comanda Servidor. La llave del equipo va en una cookie que ni esta app puede leer. */
+
+const ESPERA_MS = 8000
+const S = () => useStore.getState()
+
+type Estado = 'revisando' | 'sin_servidor' | 'sin_permiso' | 'crear' | 'otro' | 'listo'
+/** Qué ve este equipo antes de la pantalla de ingreso. Uno que ya entró antes abre aunque el PC esté apagado. */
+export const usePuerta = create<{ estado: Estado; anulado?: boolean; direcciones: string[] }>(() => ({ estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [] }))
+
+/** undefined = el servidor no respondió como se esperaba. */
+export async function pedir(funcion: string, datos?: object): Promise<{ estado: number; datos: any } | undefined> {
+  try {
+    const r = await fetch(`/api/${funcion}`, {
+      ...(datos && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) }),
+      cache: 'no-store', signal: AbortSignal.timeout(ESPERA_MS),
+    })
+    return r.status >= 500 ? undefined : { estado: r.status, datos: await r.json() }
+  } catch { return undefined }
+}
+
+export interface EstadoServidor { aprobado: boolean; anulado?: boolean; local?: string; listo?: boolean; direcciones?: string[] }
+export async function revisarPuerta(): Promise<void> {
+  const r = await pedir('estado')
+  if (!r || r.estado !== 200) return usePuerta.setState({ estado: vinculado() ? 'listo' : 'sin_servidor' })
+  const e = r.datos as EstadoServidor
+  if (!e.aprobado) {
+    // Un administrador sacó este equipo: no debe quedar nada del local en él.
+    if (e.anulado && vinculado()) { olvidarTodo(); location.reload(); return }
+    return usePuerta.setState({ estado: 'sin_permiso', anulado: e.anulado })
+  }
+  usePuerta.setState({ direcciones: e.direcciones ?? [] })
+  if (vinculado()) {
+    if (leerLocal() === e.local && e.listo) return usePuerta.setState({ estado: 'listo' })
+    if (S().sinc.cola.length) return usePuerta.setState({ estado: 'otro' })
+    soltar()
+  }
+  if (!e.listo) return usePuerta.setState({ estado: 'crear' })
+  await tomarLocal(e.local!)
+}
+function soltar(): void {
+  S().sincApagar()
+  S().bloquear()
+  olvidarPin()
+  marcarVinculado(false)
+}
+/** El PC ahora tiene otros datos: lo que este equipo no alcanzó a enviar ya no tiene dónde ir. */
+export async function usarEsteServidor(): Promise<void> {
+  soltar()
+  await revisarPuerta()
+}
+
+async function tomarLocal(local: string): Promise<void> {
+  const r = await pedir('leer_equipo', {})
+  if (r?.estado !== 200) return usePuerta.setState({ estado: 'sin_servidor' })
+  marcarVinculado(true)
+  guardarLocal(local)
+  S().bloquear()
+  S().aplicarEquipo(...personasDe(r.datos))
+  S().sincActivar('bajar')
+  usePuerta.setState({ estado: 'listo' })
+}
+export type Personas = { usuarios: { datos: Usuario; borrado: boolean; tiene_pin?: boolean }[]; perfiles: { datos: Perfil; borrado: boolean }[] }
+export const personasDe = (r: Personas): [Usuario[], Perfil[]] => [
+  r.usuarios.filter((x) => !x.borrado).map((x) => ({ ...x.datos, pinHash: '', sal: '', sinPin: !x.tiene_pin })),
+  r.perfiles.filter((x) => !x.borrado).map((x) => x.datos),
+]
+
+export async function aprobarEquipo(codigo: string, nombre: string): Promise<Fallo> {
+  const r = await pedir('aprobar', { codigo, nombre })
+  if (!r) return SIN_SERVIDOR
+  if (r.datos.error) return r.datos.error as string
+  await revisarPuerta()
+}
+
+/** Quien instala: el primer administrador. */
+export const adminInicial = (): Usuario => S().usuarios.find((u) => puede(u, S().perfiles, 'equipo') && puede(u, S().perfiles, 'configurar'))!
+export async function crearEnServidor(nombre: string, pin: string): Promise<Fallo> {
+  const s = S()
+  const admin = adminInicial().id
+  const r = await pedir('crear_local', {
+    p_perfiles: s.perfiles, p_usuarios: s.usuarios.map((u) => (u.id === admin ? { ...u, nombre: nombre.trim() } : u)),
+    p_admin: admin, p_pin: pin, p_cambios: cargaInicial({ ...s, ...sinVentas(s), turnos: [] }).flat(),
+  })
+  if (!r) return SIN_SERVIDOR
+  if (r.datos.error) return r.datos.error as string
+  await revisarPuerta()
+}

@@ -1,0 +1,101 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { adminInicial, aprobarEquipo, crearEnServidor, revisarPuerta, usarEsteServidor, usePuerta } from '../../nube/local'
+import { plural } from '../../lib/formato'
+import { useStore } from '../../store'
+import { useTema } from '../../ui/hooks'
+import { Boton, Campo } from '../../ui/kit'
+
+/** Lo primero que ve un equipo que el servidor del local no conoce. No muestra nada del local. */
+export function Puerta() {
+  useTema()
+  const { estado, anulado } = usePuerta()
+  const pendientes = useStore((s) => s.sinc.cola.length)
+  useEffect(() => {
+    if (estado !== 'sin_servidor') return
+    const t = setInterval(() => void revisarPuerta(), 3000)
+    return () => clearInterval(t)
+  }, [estado])
+  return (
+    <main className="grid min-h-dvh place-items-center p-4">
+      <div className="ticket w-full max-w-md rounded-t-3xl bg-panel px-5 pt-7 pb-8 sm:px-8">
+        <div className="mb-6 flex items-center gap-3">
+          <img src="./icono.svg" alt="" className="size-12" />
+          <p className="text-2xl leading-none font-extrabold [font-stretch:120%]">Comanda</p>
+        </div>
+        {estado === 'revisando' && <p className="text-tinta2">Buscando el servidor del local…</p>}
+        {estado === 'sin_servidor' && (
+          <>
+            <h1 className="mb-2 text-xl">No se encuentra el servidor</h1>
+            <p className="mb-5 text-tinta2">Revisa que el PC del local esté encendido y que este equipo use el wifi del local. Se sigue intentando solo.</p>
+            <Boton className="w-full" onClick={() => void revisarPuerta()}>Intentar ahora</Boton>
+          </>
+        )}
+        {estado === 'sin_permiso' && <Codigo anulado={anulado} />}
+        {estado === 'crear' && <Crear />}
+        {estado === 'otro' && (
+          <>
+            <h1 className="mb-2 text-xl">El servidor tiene otros datos</h1>
+            <p className="mb-5 text-tinta2">
+              {`Este equipo guarda ${plural(pendientes, 'cambio', 'cambios')} de antes que no se pueden enviar a este servidor. Si continúas, se pierden.`}
+            </p>
+            <Boton variante="peligro" className="w-full" onClick={() => void usarEsteServidor()}>Descartarlos y continuar</Boton>
+          </>
+        )}
+      </div>
+    </main>
+  )
+}
+
+function Formulario({ accion, enviar, children }: { accion: string; enviar: () => Promise<string | undefined | void>; children: ReactNode }) {
+  const [error, setError] = useState<string>()
+  const [ocupado, setOcupado] = useState(false)
+  const alEnviar = async (e: FormEvent) => {
+    e.preventDefault()
+    setOcupado(true)
+    setError(undefined)
+    const x = await enviar()
+    setOcupado(false)
+    if (x) setError(x)
+  }
+  return (
+    <form className="space-y-4" onSubmit={(e) => void alEnviar(e)}>
+      {children}
+      <p role="alert" className="font-semibold text-peligro empty:hidden">{error}</p>
+      <Boton type="submit" className="w-full" disabled={ocupado}>{ocupado ? 'Un momento…' : accion}</Boton>
+    </form>
+  )
+}
+
+function Codigo({ anulado }: { anulado?: boolean }) {
+  const [codigo, setCodigo] = useState('')
+  const [nombre, setNombre] = useState('')
+  return (
+    <>
+      <h1 className="mb-2 text-xl">Equipo no autorizado</h1>
+      <p className="mb-5 text-tinta2">{anulado ? 'Un administrador le quitó el acceso a este equipo. ' : ''}Pide un código a un administrador: lo crea en Configuración → Servidor y equipos.</p>
+      <Formulario accion="Autorizar este equipo" enviar={() => aprobarEquipo(codigo, nombre)}>
+        <Campo etiqueta="Código" value={codigo} required maxLength={12} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="ABCD-2345" onChange={(e) => setCodigo(e.target.value.toUpperCase())} />
+        <Campo etiqueta="Nombre de este equipo" value={nombre} required maxLength={40} autoComplete="off" placeholder="Ej. Celular de Diego" onChange={(e) => setNombre(e.target.value)} />
+      </Formulario>
+    </>
+  )
+}
+
+function Crear() {
+  const [f, setF] = useState(() => ({ nombre: adminInicial().nombre, pin: '', repetido: '' }))
+  const solo6 = (v: string) => v.replace(/\D/g, '')
+  return (
+    <>
+      <h1 className="mb-2 text-xl">Crear el local</h1>
+      <p className="mb-5 text-tinta2">Es la primera vez. Se guarda la carta y las mesas de ejemplo, que luego puedes cambiar. Tú quedas como administrador.</p>
+      <Formulario
+        accion="Crear local"
+        enviar={async () => (!f.nombre.trim() ? 'Escribe tu nombre.' : f.pin.length !== 6 ? 'El PIN debe tener exactamente 6 dígitos.' : f.pin !== f.repetido ? 'Los dos PIN no coinciden.' : crearEnServidor(f.nombre, f.pin))}
+      >
+        <Campo etiqueta="Tu nombre" value={f.nombre} maxLength={60} autoComplete="off" onChange={(e) => setF({ ...f, nombre: e.target.value })} />
+        <Campo etiqueta="Tu PIN de 6 dígitos" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={f.pin} onChange={(e) => setF({ ...f, pin: solo6(e.target.value) })} />
+        <Campo etiqueta="Repite el PIN" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={f.repetido} onChange={(e) => setF({ ...f, repetido: solo6(e.target.value) })} />
+      </Formulario>
+    </>
+  )
+}

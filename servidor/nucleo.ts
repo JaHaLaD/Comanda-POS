@@ -1,0 +1,466 @@
+import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { aplicarEn, TABLAS, type Cambio, type Fila, type Movimiento } from '../src/domain/movimientos'
+import { puede } from '../src/domain/permisos'
+import type { Autorizacion, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario } from '../src/domain/types'
+
+/**
+ * Los datos y las reglas del local. No sabe de red: eso está en http.ts. Todo lo que llega de un equipo se trata como
+ * sospechoso, aunque esté aprobado.
+ */
+
+type Objeto = Record<string, any>
+type Falla = { error: string; codigo?: string }
+/** El motivo se le muestra a la persona; el movimiento completo se deshace. */
+class Rechazo extends Error {}
+
+const DIA = 86_400_000
+const SESION_MS = 16 * 3600_000
+const CODIGO_MS = 10 * 60_000
+const PAGINA = 1000
+const OBVIOS = ['123456', '654321', '012345', '543210', '123123', '112233', '121212']
+const SIN_SESION: Falla = { error: 'Tu sesión venció. Bloquea y vuelve a entrar con tu PIN.', codigo: 'sesion' }
+const NO_EQUIPO: Falla = { error: 'Tu perfil no puede gestionar el equipo.' }
+const SIN_ADMIN = 'Debe quedar al menos una persona activa, con PIN, que pueda configurar y gestionar el equipo.'
+/** Sin letras ni números que se confundan al dictarlos. */
+const LETRAS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+const COMPARTIDAS = new Set<string>(Object.values(TABLAS))
+const CON_ORDEN = new Set(['estaciones', 'insumos', 'categorias', 'productos', 'promociones', 'zonas', 'mesas'])
+
+const huella = (x: string) => createHash('sha256').update(x).digest('hex')
+const texto = (x: unknown, max: number) => (typeof x === 'string' ? x.trim().slice(0, max) : '')
+const iso = () => new Date().toISOString()
+const cifrarPin = (pin: string, sal: string) => scryptSync(pin, sal, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+const problemaPin = (pin: unknown) =>
+  typeof pin !== 'string' || !/^\d{6}$/.test(pin) ? 'El PIN debe tener exactamente 6 dígitos.'
+    : /^(\d)\1{5}$/.test(pin) || OBVIOS.includes(pin) ? 'Ese PIN es muy fácil de adivinar. Elige otro.' : undefined
+
+export interface Equipo { id: string; nombre: string }
+export type Local = ReturnType<typeof abrirLocal>
+
+export function abrirLocal(archivo: string) {
+  const db = new DatabaseSync(archivo)
+  // synchronous=full: cada venta queda en el disco antes de responder, aunque se corte la luz.
+  db.exec(`
+    pragma journal_mode = wal; pragma synchronous = full; pragma foreign_keys = on; pragma secure_delete = on;
+    create table if not exists ajustes (clave text primary key, valor text not null) strict;
+    create table if not exists filas (
+      t text not null, id text not null, datos text not null, borrado int not null default 0, rev int not null, orden int not null, cambiado int not null,
+      primary key (t, id)) strict;
+    create index if not exists filas_rev on filas (rev);
+    create table if not exists pins (usuario_id text primary key, sal text not null, clave blob not null, fallos int not null default 0, hasta int not null default 0) strict;
+    create table if not exists equipos (id text primary key, nombre text not null, llave text not null unique, creado int not null, visto int not null, anulado int) strict;
+    create table if not exists codigos (codigo text primary key, vence int not null) strict;
+    create table if not exists sesiones (token text primary key, usuario_id text not null, equipo_id text not null references equipos (id), vence int not null) strict;
+    create table if not exists conocidos (equipo_id text not null references equipos (id), usuario_id text not null, primary key (equipo_id, usuario_id)) strict;
+    create table if not exists movimientos (id text primary key, usuario_id text not null, equipo_id text not null, recibido int not null, con_sesion int not null, rechazo text, cambios text) strict;
+    create table if not exists registro (id integer primary key, fecha int not null, tipo text not null, equipo_id text, usuario_id text, detalle text not null default '') strict;
+  `)
+  const consultas = new Map<string, ReturnType<typeof db.prepare>>()
+  const q = (sql: string) => {
+    let s = consultas.get(sql)
+    if (!s) consultas.set(sql, (s = db.prepare(sql)))
+    return s
+  }
+  const uno = <T = Objeto>(sql: string, ...v: any[]) => q(sql).get(...v) as T | undefined
+  const todos = <T = Objeto>(sql: string, ...v: any[]) => q(sql).all(...v) as T[]
+  const hacer = (sql: string, ...v: any[]) => q(sql).run(...v)
+  let nivel = 0
+  /** Todo o nada. Anidada, deshace solo su parte. */
+  const juntos = <T>(f: () => T): T => {
+    const punto = `p${nivel}`
+    db.exec(nivel ? `savepoint ${punto}` : 'begin immediate')
+    nivel++
+    try {
+      const r = f()
+      nivel--
+      db.exec(nivel ? `release ${punto}` : 'commit')
+      return r
+    } catch (e) {
+      nivel--
+      db.exec(nivel ? `rollback to ${punto}; release ${punto}` : 'rollback')
+      throw e
+    }
+  }
+
+  const ajuste = (clave: string) => uno<{ valor: string }>('select valor from ajustes where clave = ?', clave)?.valor
+  const fijar = (clave: string, valor: string) => hacer('insert into ajustes values (?, ?) on conflict (clave) do update set valor = excluded.valor', clave, valor)
+  const rev = () => Number(ajuste('rev') ?? 0)
+  const siguienteRev = () => { const n = rev() + 1; fijar('rev', String(n)); return n }
+  if (!ajuste('local')) fijar('local', randomUUID())
+
+  const anotar = (tipo: string, equipoId: string | null, usuarioId: string | null = null, detalle = '') =>
+    hacer('insert into registro (fecha, tipo, equipo_id, usuario_id, detalle) values (?, ?, ?, ?, ?)', Date.now(), tipo, equipoId, usuarioId, detalle)
+
+  // ---------- Filas ----------
+  const leer = (t: string, id: string) => {
+    const f = uno<{ datos: string; borrado: number }>('select datos, borrado from filas where t = ? and id = ?', t, id)
+    return f && { datos: JSON.parse(f.datos) as Objeto, borrado: !!f.borrado }
+  }
+  const escribir = (t: string, id: string, datos: Objeto, borrado = false) => {
+    const n = siguienteRev()
+    hacer(`insert into filas values (?, ?, ?, ?, ?, ?, ?)
+      on conflict (t, id) do update set datos = excluded.datos, borrado = excluded.borrado, rev = excluded.rev, cambiado = excluded.cambiado`,
+    t, id, JSON.stringify(datos), borrado ? 1 : 0, n, n, Date.now())
+  }
+  const lista = <T>(t: string) => todos<{ datos: string }>('select datos from filas where t = ? and borrado = 0 order by orden', t).map((x) => JSON.parse(x.datos) as T)
+
+  // ---------- Personas y PIN ----------
+  const usuario = (id: string) => { const f = leer('usuarios', id); return f && !f.borrado ? (f.datos as Usuario) : undefined }
+  const autorizado = (id: string, permiso: Permiso) => puede(usuario(id), lista<Perfil>('perfiles'), permiso)
+  const quedaAdmin = () => {
+    const perfiles = lista<Perfil>('perfiles')
+    return lista<Usuario>('usuarios').some((u) => puede(u, perfiles, 'equipo') && puede(u, perfiles, 'configurar') && !!uno('select 1 from pins where usuario_id = ?', u.id))
+  }
+  const ponerPin = (id: string, pin: string) => {
+    const sal = randomBytes(16).toString('hex')
+    hacer(`insert into pins (usuario_id, sal, clave) values (?, ?, ?)
+      on conflict (usuario_id) do update set sal = excluded.sal, clave = excluded.clave, fallos = 0, hasta = 0`, id, sal, cifrarPin(pin, sal))
+  }
+  /** Cada 5 fallos bloquea: 30 s, 1 min, 2 min… hasta 15 min. */
+  const probarPin = (id: string, pin: unknown): string | undefined => {
+    if (!usuario(id)?.activo) return 'Perfil inactivo.'
+    const p = uno<{ sal: string; clave: Uint8Array; fallos: number; hasta: number }>('select sal, clave, fallos, hasta from pins where usuario_id = ?', id)
+    if (!p) return 'Aún no tiene PIN. Un administrador debe asignarlo en Equipo.'
+    if (p.hasta > Date.now()) return `Demasiados intentos. Espera ${Math.ceil((p.hasta - Date.now()) / 1000)} s.`
+    if (typeof pin === 'string' && /^\d{6}$/.test(pin) && timingSafeEqual(cifrarPin(pin, p.sal), p.clave)) {
+      if (p.fallos) hacer('update pins set fallos = 0, hasta = 0 where usuario_id = ?', id)
+      return
+    }
+    const fallos = p.fallos + 1
+    const quedan = (5 - (fallos % 5)) % 5
+    const espera = quedan ? 0 : Math.min(900, 30 * 2 ** Math.min(10, fallos / 5 - 1))
+    hacer('update pins set fallos = ?, hasta = ? where usuario_id = ?', fallos, espera ? Date.now() + espera * 1000 : 0, id)
+    return espera ? `Demasiados intentos. Espera ${espera} s.` : quedan === 1 ? 'PIN incorrecto. Queda 1 intento.' : `PIN incorrecto. Quedan ${quedan} intentos.`
+  }
+  /** La sesión vale solo en el equipo donde se escribió el PIN. */
+  const quien = (equipo: Equipo, token: unknown): string | undefined => {
+    if (typeof token !== 'string' || !token) return
+    const s = uno<{ usuario_id: string }>('select usuario_id from sesiones where token = ? and equipo_id = ? and vence > ?', huella(token), equipo.id, Date.now())
+    return s && usuario(s.usuario_id)?.activo ? s.usuario_id : undefined
+  }
+  const conocer = (equipo: Equipo, id: string) => hacer('insert or ignore into conocidos values (?, ?)', equipo.id, id)
+  const esConocido = (equipo: Equipo, id: string) => !!uno('select 1 from conocidos where equipo_id = ? and usuario_id = ?', equipo.id, id)
+  /** Exige sesión y permiso para gestionar equipos y personas. */
+  const comoAdmin = <T extends object>(equipo: Equipo, token: unknown, f: (yo: string) => T): T | Falla => {
+    const yo = quien(equipo, token)
+    if (!yo) return SIN_SESION
+    return autorizado(yo, 'equipo') ? f(yo) : NO_EQUIPO
+  }
+
+  // ---------- Movimientos ----------
+  function aplicar(equipo: Equipo, m: Movimiento): void {
+    const yo = m.usuarioId
+    // Quien firma tuvo que escribir su PIN en este equipo alguna vez: un equipo no puede actuar a nombre de otra persona.
+    if (!esConocido(equipo, yo)) throw new Rechazo('Quien hizo el cambio nunca ha entrado con su PIN en este equipo.')
+    const conPago = m.cambios.some((c) => c.t === 'cuentas' && c.op === 'alta' && c.ruta?.[0] === 'pagos')
+    for (const c of m.cambios) {
+      const ruta = c.ruta ?? []
+      const campo = typeof ruta[0] === 'string' ? ruta[0] : undefined
+      const entera = !ruta.length
+      if (!COMPARTIDAS.has(c.t) || typeof c.id !== 'string' || !c.id || !['alta', 'baja', 'poner', 'quitar', 'sumar'].includes(c.op) || !rutaValida(ruta)
+        || (entera ? c.op !== 'alta' && c.op !== 'baja' : !campo) || (entera && c.op === 'alta' && !esObjeto(c.v)) || (c.op === 'sumar' && !Number.isFinite(c.v)))
+        throw new Rechazo('El cambio no es válido.')
+      const alguno = (...p: Permiso[]) => p.some((x) => autorizado(yo, x))
+      if ((['config', 'estaciones'].includes(c.t) && !alguno('configurar'))
+        || (['categorias', 'productos'].includes(c.t) && !alguno('carta', 'configurar'))
+        || (c.t === 'promociones' && !alguno('promos', 'carta', 'configurar'))
+        || (c.t === 'insumos' && c.op !== 'sumar' && !alguno('inventario', 'configurar'))
+        || (c.t === 'autorizaciones' && campo === 'revisadaPor' && !alguno('auditoria')))
+        throw new Rechazo('Quien hizo el cambio no tiene permiso para eso.')
+      if (c.t === 'autorizaciones' && (c.op === 'baja' || (!entera && campo !== 'usada' && campo !== 'revisadaPor')))
+        throw new Rechazo('Una autorización no se puede modificar.')
+
+      const f = leer(c.t, c.id)
+      if (entera && c.op === 'alta') {
+        if (f) continue
+        const v: Objeto = { ...(c.v as Objeto), id: c.id }
+        if (c.t === 'autorizaciones') revisarAutorizacion(equipo, v as Autorizacion)
+        if (c.t === 'cuentas') v.folio = numeroLibre('cuentas', 'folio', v.folio)
+        if (c.t === 'comandas') {
+          v.numero = numeroLibre('comandas', 'numero', v.numero)
+          const cuenta = leer('cuentas', String(v.cuentaId))
+          if (cuenta?.borrado) throw new Rechazo('Esa cuenta se juntó con otra. Vuelve a ingresarlo en la cuenta nueva.')
+          // Un pedido que llega tarde a una cuenta ya cerrada la reabre: si no, nadie lo cobraría.
+          if (cuenta && ['cerrada', 'anulada'].includes(cuenta.datos.estado)) {
+            const { cerradaEn: _, ...d } = cuenta.datos
+            escribir('cuentas', String(v.cuentaId), { ...d, estado: 'abierta' })
+          }
+        }
+        escribir(c.t, c.id, v)
+        continue
+      }
+      if (!f) continue
+      if (f.borrado) {
+        if (c.t === 'cuentas' && c.op !== 'baja') throw new Rechazo('Esa cuenta se juntó con otra. Vuelve a ingresarlo en la cuenta nueva.')
+        continue
+      }
+      if (entera) { escribir(c.t, c.id, f.datos, true); continue }
+      if (c.t === 'cuentas') {
+        const lineas = f.datos.lineas as { id: string; estado: string }[]
+        // Dos personas enviaron o anularon lo mismo: vale la primera. Un pago nunca se descarta por esto.
+        if (c.si !== undefined && !conPago && lineas.find((l) => l.id === (ruta[1] as { id: string } | undefined)?.id)?.estado !== c.si)
+          throw new Rechazo('Otra persona ya había enviado, anulado o quitado ese producto.')
+        if (campo === 'estado') {
+          if (['cerrada', 'anulada'].includes(f.datos.estado)) continue
+          if (c.n !== undefined && lineas.filter((l) => l.estado !== 'borrador').length !== c.n)
+            throw new Rechazo('Llegó otro pedido para esa cuenta: sigue abierta para cobrarlo.')
+        }
+      }
+      // Cocina marcó listo un plato que ya estaba anulado.
+      if (c.t === 'comandas' && campo === 'items' && ruta[2] === 'estado'
+        && (f.datos.items as { id: string; estado: string }[]).find((i) => i.id === (ruta[1] as { id: string }).id)?.estado === 'anulado') continue
+      escribir(c.t, c.id, aplicarEn(f.datos, ruta, c) as Objeto)
+    }
+  }
+  /** Las aprobadas por el servidor ya están guardadas: las que llegan por aquí se hicieron sin conexión y quedan por revisar. */
+  function revisarAutorizacion(equipo: Equipo, a: Autorizacion): void {
+    if (a.resultado === 'aprobada' && (!esConocido(equipo, a.apruebaId) || !String(a.permiso).startsWith('aut_') || !autorizado(a.apruebaId, a.permiso)))
+      throw new Rechazo('Esa aprobación no es válida.')
+    delete a.revisadaPor
+    a.sinConexion = true
+  }
+  /** Sin conexión, dos equipos pueden usar el mismo número: el segundo toma el que sigue. */
+  function numeroLibre(t: string, campo: string, n: unknown): number {
+    const usado = Number.isSafeInteger(n) && !uno(`select 1 from filas where t = ? and json_extract(datos, '$.${campo}') = ?`, t, n as number)
+    return usado ? (n as number) : uno<{ n: number }>(`select coalesce(max(json_extract(datos, '$.${campo}')), 0) + 1 n from filas where t = ?`, t)!.n
+  }
+
+  const novedades = (cursor: number): { filas: Fila[]; cursor: number; mas: boolean } => {
+    const [d8, d31] = [Date.now() - 8 * DIA, Date.now() - 31 * DIA]
+    // Lo antiguo ya cerrado queda en el PC y no ocupa espacio en los equipos.
+    const fs = todos<{ t: string; id: string; datos: string; borrado: number; rev: number; orden: number }>(`
+      select t, id, datos, borrado, rev, orden from filas where rev > ? and (
+        t not in ('reservas', 'cuentas', 'comandas', 'cajas', 'turnos', 'autorizaciones', 'movimientos_stock')
+        or cambiado > case when t in ('reservas', 'cuentas', 'comandas') then ? else ? end
+        or (t = 'reservas' and json_extract(datos, '$.estado') = 'pendiente')
+        or (t = 'cuentas' and json_extract(datos, '$.estado') in ('abierta', 'pidiendo_cuenta'))
+        or (t = 'cajas' and json_extract(datos, '$.cerradaEn') is null)
+        or (t = 'turnos' and json_extract(datos, '$.fin') is null))
+      order by rev limit ${PAGINA}`, cursor, d8, d31)
+    const mas = fs.length === PAGINA
+    return {
+      filas: fs.map((f) => ({
+        t: f.t, id: f.id, ...(f.borrado && { borrado: true }), ...(CON_ORDEN.has(f.t) && { orden: f.orden }),
+        ...(!f.borrado && COMPARTIDAS.has(f.t) && { datos: JSON.parse(f.datos) as Objeto }),
+      })),
+      cursor: Math.max(cursor, mas ? fs[fs.length - 1].rev : rev()), mas,
+    }
+  }
+
+  const api = {
+    // ---------- Equipos ----------
+    /** Código para aprobar un equipo. Se guarda solo su huella, sirve una vez y vence. */
+    nuevoCodigo(porEquipo: string | null = null, porUsuario: string | null = null): { codigo: string; vence: number } {
+      const codigo = Array.from({ length: 8 }, () => LETRAS[randomInt(LETRAS.length)]).join('')
+      const vence = Date.now() + CODIGO_MS
+      juntos(() => {
+        hacer('delete from codigos where vence < ?', Date.now())
+        hacer('insert into codigos values (?, ?)', huella(codigo), vence)
+        anotar('codigo_creado', porEquipo, porUsuario)
+      })
+      return { codigo, vence }
+    },
+    aprobar(codigo: unknown, nombre: unknown): { llave: string } | Falla {
+      const n = texto(nombre, 40)
+      if (!n) return { error: 'Escribe un nombre para este equipo.' }
+      return juntos(() => {
+        const limpio = texto(codigo, 40).toUpperCase().replace(/[^A-Z0-9]/g, '')
+        if (!hacer('delete from codigos where codigo = ? and vence > ?', huella(limpio), Date.now()).changes) {
+          anotar('codigo_rechazado', null, null, n)
+          return { error: 'El código no es válido o ya venció. Pide uno nuevo.' }
+        }
+        const llave = randomBytes(32).toString('base64url')
+        const id = randomUUID()
+        hacer('insert into equipos values (?, ?, ?, ?, ?, null)', id, n, huella(llave), Date.now(), Date.now())
+        anotar('equipo_aprobado', id, null, n)
+        return { llave }
+      })
+    },
+    equipoDe(llave: string | undefined): Equipo | 'anulado' | undefined {
+      if (!llave) return
+      const e = uno<{ id: string; nombre: string; visto: number; anulado: number | null }>('select id, nombre, visto, anulado from equipos where llave = ?', huella(llave))
+      if (!e) return
+      if (e.anulado) return 'anulado'
+      if (Date.now() - e.visto > 60_000) hacer('update equipos set visto = ? where id = ?', Date.now(), e.id)
+      return { id: e.id, nombre: e.nombre }
+    },
+    hayEquipos: () => !!uno('select 1 from equipos where anulado is null'),
+    estado: () => ({ local: ajuste('local')!, listo: !!uno(`select 1 from filas where t = 'usuarios'`) }),
+    rev,
+    equipos_listar: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, () => ({
+      equipos: todos<{ id: string; nombre: string; creado: number; visto: number }>('select id, nombre, creado, visto from equipos where anulado is null order by creado')
+        .map((e) => ({ ...e, este: e.id === equipo.id })),
+    })),
+    equipos_codigo: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, (yo) => api.nuevoCodigo(equipo.id, yo)),
+    equipos_anular: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, (yo): { ok: true } | Falla => {
+      if (p.p_id === equipo.id) return { error: 'No puedes anular el equipo que estás usando. Hazlo desde otro.' }
+      return juntos(() => {
+        if (!hacer('update equipos set anulado = ? where id = ? and anulado is null', Date.now(), texto(p.p_id, 60)).changes) return { error: 'Ese equipo ya no está autorizado.' }
+        hacer('delete from sesiones where equipo_id = ?', p.p_id)
+        anotar('equipo_anulado', p.p_id, yo)
+        return { ok: true }
+      })
+    }),
+
+    // ---------- Personas ----------
+    /** Primera vez: personas, perfiles, carta y mesas entran juntos, o no entra nada. */
+    crear_local(equipo: Equipo, p: Objeto): { ok: true } | Falla {
+      const problema = problemaPin(p.p_pin)
+      if (problema) return { error: problema }
+      if (![p.p_perfiles, p.p_usuarios, p.p_cambios].every(Array.isArray)) return { error: 'Envío no válido.' }
+      try {
+        return juntos(() => {
+          if (api.estado().listo) return { error: 'El local ya estaba creado. Vuelve a autorizar este equipo.' }
+          for (const x of p.p_perfiles) escribir('perfiles', String(x.id), x)
+          for (const { pinHash: _p, sal: _s, sinPin: _n, ...x } of p.p_usuarios) escribir('usuarios', String(x.id), x)
+          ponerPin(String(p.p_admin), p.p_pin)
+          if (!quedaAdmin()) throw new Rechazo(SIN_ADMIN)
+          for (const c of p.p_cambios as Cambio[]) {
+            if (!COMPARTIDAS.has(c.t) || c.op !== 'alta' || c.ruta?.length || !esObjeto(c.v)) throw new Rechazo('Envío no válido.')
+            escribir(c.t, String(c.id), { ...c.v, id: c.id })
+          }
+          anotar('local_creado', equipo.id, String(p.p_admin))
+          return { ok: true as const }
+        })
+      } catch (e) {
+        if (e instanceof Rechazo) return { error: e.message }
+        throw e
+      }
+    },
+    leer_equipo: () => ({
+      usuarios: lista<Usuario>('usuarios').sort((a, b) => (a.id < b.id ? -1 : 1)).map((datos) => ({ datos, borrado: false, tiene_pin: !!uno('select 1 from pins where usuario_id = ?', datos.id) })),
+      perfiles: lista<Perfil>('perfiles').map((datos) => ({ datos, borrado: false })),
+    }),
+    iniciar_turno: (equipo: Equipo, p: Objeto): { token: string; turno: Turno } | Falla => juntos(() => {
+      const id = texto(p.p_usuario, 20)
+      const problema = probarPin(id, p.p_pin)
+      if (problema) { anotar('pin_rechazado', equipo.id, id); return { error: problema } }
+      hacer('delete from sesiones where vence < ?', Date.now())
+      const token = randomBytes(32).toString('base64url')
+      hacer('insert into sesiones values (?, ?, ?, ?)', huella(token), id, equipo.id, Date.now() + SESION_MS)
+      conocer(equipo, id)
+      anotar('ingreso', equipo.id, id)
+      let turno = lista<Turno>('turnos').filter((t) => t.usuarioId === id && !t.fin).sort((a, b) => (a.inicio < b.inicio ? 1 : -1))[0]
+      if (!turno) { turno = { id: randomUUID(), usuarioId: id, inicio: iso() }; escribir('turnos', turno.id, turno) }
+      return { token, turno }
+    }),
+    cerrar_sesion: (equipo: Equipo, p: Objeto): { ok: true } => juntos(() => {
+      const yo = quien(equipo, p.p_token)
+      if (!yo) return { ok: true }
+      hacer('delete from sesiones where token = ?', huella(p.p_token))
+      if (p.p_terminar === true) for (const t of lista<Turno>('turnos')) if (t.usuarioId === yo && !t.fin) escribir('turnos', t.id, { ...t, fin: iso() })
+      return { ok: true }
+    }),
+    autorizar_accion: (equipo: Equipo, p: Objeto): { error?: string; codigo?: string; autorizacion?: Autorizacion } => juntos(() => {
+      const yo = quien(equipo, p.p_token)
+      if (!yo) return SIN_SESION
+      const [apruebaId, permiso] = [texto(p.p_aprueba, 20), texto(p.p_permiso, 40) as PermisoAutorizacion]
+      if (!permiso.startsWith('aut_') || !autorizado(apruebaId, permiso)) return { error: 'Esa persona no puede aprobar esta acción.' }
+      const error = probarPin(apruebaId, p.p_pin)
+      if (!error) conocer(equipo, apruebaId)
+      const autorizacion: Autorizacion = {
+        id: randomUUID(), fecha: iso(), permiso, detalle: texto(p.p_detalle, 300), ...(Number.isFinite(p.p_monto) && { monto: p.p_monto as number }),
+        solicitaId: yo, apruebaId, resultado: error ? 'rechazada' : 'aprobada', usada: false,
+      }
+      escribir('autorizaciones', autorizacion.id, autorizacion)
+      return { ...(error && { error }), autorizacion }
+    }),
+    guardar_usuario: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, (yo): { id: string } | Falla => {
+      const u = esObjeto(p.p_usuario) ? p.p_usuario : {}
+      const nombre = texto(u.nombre, 60)
+      const activo = u.activo !== false
+      if (!nombre) return { error: 'Escribe un nombre.' }
+      if (!lista<Perfil>('perfiles').some((x) => x.id === u.perfilId)) return { error: 'Elige un perfil.' }
+      if (u.permisosPropios != null && !Array.isArray(u.permisosPropios)) return { error: 'Permisos no válidos.' }
+      if (p.p_pin != null) { const e = problemaPin(p.p_pin); if (e) return { error: e } } else if (!u.id) return { error: 'Asigna un PIN de 6 dígitos.' }
+      if (u.id === yo && !activo) return { error: 'No puedes desactivar tu propio perfil.' }
+      if (u.id && !usuario(String(u.id))) return { error: 'Esa persona ya no existe.' }
+      return guardarSiQuedaAdmin(() => {
+        const mayor = Math.max(0, ...lista<Usuario>('usuarios').map((x) => Number(x.id.slice(1)) || 0))
+        const id = u.id ? String(u.id) : `#${String(mayor + 1).padStart(2, '0')}`
+        escribir('usuarios', id, { id, nombre, perfilId: u.perfilId, activo, ...(u.permisosPropios && { permisosPropios: u.permisosPropios }) })
+        if (p.p_pin != null) ponerPin(id, p.p_pin)
+        if (!activo || (p.p_pin != null && id !== yo)) hacer('delete from sesiones where usuario_id = ?', id)
+        anotar(activo ? 'persona_guardada' : 'persona_quitada', equipo.id, yo, id)
+        return { id }
+      })
+    }),
+    guardar_perfil: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, (yo): { ok: true } | Falla => {
+      const x = esObjeto(p.p_perfil) ? p.p_perfil : {}
+      const nombre = texto(x.nombre, 60)
+      if (!nombre) return { error: 'Escribe un nombre para el perfil.' }
+      if (!Array.isArray(x.permisos)) return { error: 'Permisos no válidos.' }
+      if (!lista<Perfil>('perfiles').some((k) => k.id === x.id)) return { error: 'Ese perfil ya no existe.' }
+      return guardarSiQuedaAdmin(() => {
+        escribir('perfiles', x.id, { id: x.id, nombre, permisos: x.permisos, vistaSimple: x.vistaSimple === true })
+        anotar('perfil_guardado', equipo.id, yo, x.id)
+        return { ok: true as const }
+      })
+    }),
+
+    // ---------- Sincronización ----------
+    /** Recibe lo pendiente de un equipo y le devuelve lo que cambió. Se puede repetir sin riesgo: cada movimiento se aplica una vez. */
+    sincronizar(equipo: Equipo, p: Objeto): Falla | { vistos: string[]; rechazos: { id: string; motivo: string }[]; filas: Fila[]; cursor: number; mas: boolean } {
+      const ms = p.p_movimientos as Movimiento[]
+      const cursor = p.p_cursor as number
+      if (!Array.isArray(ms) || ms.length > 300 || !Number.isSafeInteger(cursor) || cursor < 0
+        || ms.some((m) => !esObjeto(m) || typeof m.id !== 'string' || !m.id || typeof m.usuarioId !== 'string' || !Array.isArray(m.cambios) || !m.cambios.every(esObjeto)))
+        return { error: 'Envío no válido.' }
+      return juntos(() => {
+        const yo = quien(equipo, p.p_token)
+        const rechazos: { id: string; motivo: string }[] = []
+        const revisar = new Map<string, Fila>()
+        for (const m of ms) {
+          const previo = uno<{ rechazo: string | null }>('select rechazo from movimientos where id = ?', m.id)
+          let motivo = previo?.rechazo ?? undefined
+          if (!previo) {
+            try {
+              juntos(() => aplicar(equipo, m))
+            } catch (e) {
+              // Un movimiento imposible no debe trancar la cola; un disco lleno, sí: se reintenta después.
+              if (!(e instanceof Rechazo) && !(e instanceof TypeError)) throw e
+              motivo = e instanceof Rechazo ? e.message : 'El servidor no pudo aplicar el cambio.'
+            }
+            hacer('insert into movimientos values (?, ?, ?, ?, ?, ?, ?)', m.id, m.usuarioId, equipo.id, Date.now(), yo === m.usuarioId ? 1 : 0, motivo ?? null, motivo ? JSON.stringify(m.cambios) : null)
+          }
+          if (!motivo) continue
+          rechazos.push({ id: m.id, motivo })
+          // De lo rechazado se devuelve cómo está de verdad, para que el equipo deshaga su versión.
+          for (const { t, id } of m.cambios) {
+            if (!COMPARTIDAS.has(t) || typeof id !== 'string') continue
+            const f = leer(t, id)
+            revisar.set(`${t} ${id}`, f && !f.borrado ? { t, id, datos: f.datos } : { t, id, borrado: true })
+          }
+        }
+        const n = novedades(cursor)
+        return { vistos: ms.map((m) => m.id), rechazos, filas: [...n.filas, ...revisar.values()], cursor: n.cursor, mas: n.mas }
+      })
+    },
+    cerrar: () => db.close(),
+  }
+  function guardarSiQuedaAdmin<T>(f: () => T): T | Falla {
+    try {
+      return juntos(() => {
+        const r = f()
+        if (!quedaAdmin()) throw new Rechazo(SIN_ADMIN)
+        return r
+      })
+    } catch (e) {
+      if (e instanceof Rechazo) return { error: e.message }
+      throw e
+    }
+  }
+  return api
+}
+
+const esObjeto = (x: unknown): x is Objeto => typeof x === 'object' && x !== null && !Array.isArray(x)
+const PROHIBIDAS = ['__proto__', 'constructor', 'prototype']
+const rutaValida = (r: unknown): boolean =>
+  Array.isArray(r) && r.length <= 8 && r.every((x) => (typeof x === 'string' ? !!x && !PROHIBIDAS.includes(x) : esObjeto(x) && typeof x.id === 'string'))
+
+/** Lo único que un equipo puede pedir. */
+export const FUNCIONES = [
+  'crear_local', 'leer_equipo', 'iniciar_turno', 'cerrar_sesion', 'autorizar_accion', 'guardar_usuario', 'guardar_perfil', 'sincronizar',
+  'equipos_listar', 'equipos_codigo', 'equipos_anular',
+] as const

@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
@@ -30,5 +30,6 @@ export default defineConfig({
     }),
   ],
   // GitHub Pages sirve el sitio bajo el nombre del repositorio (distingue mayúsculas).
-  base: '/Comanda-POS/',
-})
+  base: mode === 'servidor' ? '/' : '/Comanda-POS/',
+  build: { outDir: mode === 'servidor' ? 'dist-local/app' : 'dist' },
+}))

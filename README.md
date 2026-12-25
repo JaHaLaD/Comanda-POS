@@ -63,6 +63,21 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 - **Venta rápida.** No abre mesa: la comanda sale al pagar, dividida por estación.
 - **Imprimir al enviar.** Es una preferencia de cada equipo (Configuración → Impresión), no del local.
 
+## Comanda Servidor (red del local)
+
+Reemplazará a Supabase: un PC del local guarda los datos y sirve la app a los demás equipos, sin internet.
+
+```bash
+npm run build:local
+npm run servidor -- --datos C:\Comanda --puerto 8080 --red   # sin --red atiende solo a este PC
+```
+
+- **Código.** `servidor/nucleo.ts` tiene los datos y las reglas (SQLite incluido en Node, cada venta se fuerza al disco); `servidor/http.ts`, la entrada por la red; `src/nube/local.ts`, el lado de la app. Compilada así, la app no contiene Supabase.
+- **Equipos.** Sin la llave de un equipo aprobado solo se puede descargar la app y probar un código (8 caracteres, un uso, 10 minutos). La llave va en una cookie `HttpOnly`; el servidor guarda su huella. Quitar un equipo lo corta al momento y borra sus datos cuando se conecta.
+- **Firmas.** Un equipo solo puede enviar cambios a nombre de quien escribió su PIN en él.
+- **Pendiente.** Cifrado HTTPS (hasta entonces `--red` es solo para pruebas, y en los celulares no hay instalación ni ingreso sin conexión), instalador de Windows, respaldos y traspaso de datos.
+- **Misma regla en dos lugares.** Mientras exista Supabase, `servidor/nucleo.ts` y `supabase/*.sql` deben cambiar juntos.
+
 ## Nube (Supabase)
 
 `supabase/01_base.sql` crea las tablas, la seguridad y las funciones. Se pega completo en el SQL Editor, después de crear la cuenta de los equipos en Authentication → Users, y se puede ejecutar más de una vez. Después se ejecuta igual `supabase/02_sincronizar.sql`, que comparte mesas, pedidos, carta y caja.

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
+    "build:local": "tsc --noEmit && vite build --mode servidor && vite build --config servidor/vite.config.ts",
+    "servidor": "node --disable-warning=ExperimentalWarning dist-local/servidor.mjs",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

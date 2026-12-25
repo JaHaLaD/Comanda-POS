@@ -5,16 +5,19 @@ import { ahoraIso, SINC_INICIAL, type Base, type Get, type Rechazo } from './bas
 /** Escribe sin anotar movimientos: lo que llega del servidor no se le devuelve. */
 export type Poner = (parcial: Partial<Base>) => void
 
+/** Deja carta, mesas, inventario y configuración; quita lo vendido. */
+export const sinVentas = (s: Base): Partial<Base> => ({
+  cuentas: [], comandas: [], cajas: [], reservas: [], turnos: s.turnos.filter((t) => !t.fin), autorizaciones: [], movimientosStock: [],
+  mesas: s.mesas.map(({ unionTemporal, unidaA, ...m }) => (unidaA && !unionTemporal ? { ...m, unidaA } : m)),
+  contadores: { cuenta: 0, comanda: 0 },
+})
+
 export const sliceSinc = (poner: Poner, get: Get) => ({
   sincActivar(modo: 'subir' | 'subir_sin_ventas' | 'bajar'): void {
     const s = get()
     const sinc = { ...SINC_INICIAL, activa: true }
     if (modo === 'bajar') return poner({ ...vaciar(s, []), sinc, edicionPlano: null })
-    const limpio: Partial<Base> = modo === 'subir' ? {} : {
-      cuentas: [], comandas: [], cajas: [], reservas: [], turnos: s.turnos.filter((t) => !t.fin), autorizaciones: [], movimientosStock: [],
-      mesas: s.mesas.map(({ unionTemporal, unidaA, ...m }) => (unidaA && !unionTemporal ? { ...m, unidaA } : m)),
-      contadores: { cuenta: 0, comanda: 0 },
-    }
+    const limpio: Partial<Base> = modo === 'subir' ? {} : sinVentas(s)
     const cola = cargaInicial({ ...s, ...limpio }).map((cambios) => ({ id: uid(), fecha: ahoraIso(), usuarioId: s.usuarioId ?? '—', cambios }))
     poner({ ...limpio, sinc: { ...sinc, cola } })
   },

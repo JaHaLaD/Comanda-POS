@@ -7,6 +7,8 @@ import type { Fallo } from '../store/base'
 import { avisar } from '../ui/avisos'
 import { conLimite, llamar, nube, SIN_RED } from './cliente'
 import { refrescarEquipo } from './equipo'
+import { revisarPuerta } from './local'
+import { conRed, LOCAL, SIN_SERVIDOR } from './modo'
 
 /** Envía lo pendiente en orden y trae lo de los demás. Repetir un envío no duplica nada: el servidor reconoce cada movimiento. */
 
@@ -39,10 +41,25 @@ let otraVez = false
 let revAvisada = 0
 let canal: RealtimeChannel | undefined
 let vivo = false
+let fuente: EventSource | undefined
+
+function anunciada(rev: number): void {
+  revAvisada = Math.max(revAvisada, rev || 0)
+  // Lo que este equipo acaba de enviar también vuelve anunciado: eso ya lo tiene.
+  if (!trabajando && revAvisada > S().sinc.cursor) programar(0)
+}
+function escucharLocal(): void {
+  const f = fuente = new EventSource('/api/vivo')
+  f.onopen = () => { if (fuente === f) { vivo = true; programar(0) } }
+  f.onmessage = (e) => { if (fuente === f) anunciada(Number(e.data)) }
+  // El navegador reintenta solo. Una vuelta averigua si se cayó el PC o si ya no hay permiso.
+  f.onerror = () => { if (fuente === f && vivo) { vivo = false; programar(0) } }
+}
 
 /** Escucha la señal del servidor: avisa que hay novedades y se piden al momento, en vez de esperar la próxima revisión. */
 async function escuchar(): Promise<void> {
   dejarDeEscuchar()
+  if (LOCAL) return escucharLocal()
   try {
     const c = await nube()
     if (!activa() || canal) return
@@ -50,11 +67,7 @@ async function escuchar(): Promise<void> {
     if (!activa() || canal) return
     const mio = canal = c.channel(`pulso-${Date.now()}`)
     mio
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'pulso' }, ({ new: n }) => {
-        revAvisada = Math.max(revAvisada, Number(n.rev) || 0)
-        // Lo que este equipo acaba de enviar también vuelve anunciado: eso ya lo tiene.
-        if (!trabajando && revAvisada > S().sinc.cursor) programar(0)
-      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'pulso' }, ({ new: n }) => anunciada(Number(n.rev)))
       .subscribe((estado) => {
         if (canal !== mio) return
         vivo = estado === 'SUBSCRIBED'
@@ -66,6 +79,8 @@ async function escuchar(): Promise<void> {
 function dejarDeEscuchar(): void {
   const c = canal
   canal = undefined
+  fuente?.close()
+  fuente = undefined
   vivo = false
   revAvisada = 0
   if (c) void nube().then((n) => n.removeChannel(c)).catch(() => {})
@@ -114,13 +129,14 @@ function programar(ms = 120): void {
 }
 
 export function vigilar(): () => void {
+  if (LOCAL) void revisarPuerta()
   const ya = () => { programar(0); if (activa() && !vivo) void escuchar() }
   const revisar = () => {
     if (document.visibilityState !== 'visible' || !activa()) return
     if (!vivo || Date.now() - (S().sinc.ultima ?? 0) >= CADA_VIVO_MS) ya()
   }
   const visible = () => { if (document.visibilityState === 'visible') ya() }
-  const cortada = () => useConexion.setState({ red: false })
+  const cortada = () => (LOCAL ? programar(0) : useConexion.setState({ red: false }))
   const dejar = useStore.subscribe((s, p) => {
     const [antes, ahora] = [p, s].map((x) => x.sinc.activa && !x.sinc.soloLocal)
     if (ahora !== antes) { if (ahora) void escuchar(); else dejarDeEscuchar() }
@@ -143,8 +159,8 @@ export function vigilar(): () => void {
 
 /** ¿Algún equipo ya subió la carta, las mesas y lo demás? */
 export async function hayDatosEnLaNube(): Promise<boolean | { error: string }> {
-  const sinRed = { error: 'Se necesita internet para esto. Revisa la conexión e intenta de nuevo.' }
-  if (!navigator.onLine) return sinRed
+  const sinRed = { error: SIN_SERVIDOR }
+  if (!conRed()) return sinRed
   // Con la función instalada responde «sesión» o datos; si falta, explica qué hacer en Supabase.
   const prueba = await llamar<Respuesta>('sincronizar', { p_movimientos: [], p_cursor: Number.MAX_SAFE_INTEGER, p_token: leerToken(), p_equipo: '' })
   if (prueba === SIN_RED) return sinRed

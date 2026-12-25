@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { pedir, revisarPuerta } from './local'
+import { LOCAL } from './modo'
 
 /** Ambos datos son públicos por diseño: la seguridad está en las reglas de la base (supabase/01_base.sql). */
 export const URL_NUBE = 'https://zltazgtnccshyilxawey.supabase.co'
@@ -7,7 +9,7 @@ const ESPERA_MS = 8000
 
 let cliente: Promise<SupabaseClient> | undefined
 /** Se descarga solo cuando hace falta: un equipo sin vincular no carga la librería. */
-export const nube = () =>
+export const nube = (): Promise<SupabaseClient> => import.meta.env.MODE === 'servidor' ? Promise.reject(new Error('Sin nube')) :
   (cliente ??= import('@supabase/supabase-js').then((m) =>
     m.createClient(URL_NUBE, CLAVE_PUBLICA, { auth: { storageKey: 'comanda-equipo', detectSessionInUrl: false } })))
 
@@ -25,6 +27,12 @@ export const conLimite = <T>(p: PromiseLike<T>): Promise<T | typeof SIN_RED> =>
 export const esCaida = (status: number | undefined) => !status || status >= 500
 
 export async function llamar<T extends object>(funcion: string, datos: object = {}): Promise<Respuesta<T>> {
+  if (LOCAL) {
+    const r = await pedir(funcion, datos)
+    if (!r) return SIN_RED
+    if (r.estado === 401) void revisarPuerta()
+    return r.datos as T
+  }
   if (!navigator.onLine) return SIN_RED
   try {
     const c = await nube()

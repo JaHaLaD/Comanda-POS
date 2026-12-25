@@ -57,6 +57,8 @@ export const sliceSesion = (set: Set, get: Get) => {
         set((s) => {
           for (const t of s.turnos) if (t.usuarioId === usuarioId && !t.fin) t.fin = turno.inicio
           s.turnos.unshift(turno)
+          // Firma el cambio quien entra: antes de esto no hay nadie en el equipo.
+          s.usuarioId = usuarioId
         })
       entrar(usuarioId)
     },

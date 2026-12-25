@@ -39,7 +39,7 @@ export async function probarSinConexion(usuarioId: string, pin: string): Promise
   const f = leer()[usuarioId]
   if (!f || f.vence < Date.now() || !crypto.subtle) {
     if (f) olvidarPin(usuarioId)
-    return 'Sin internet solo puede entrar quien ya usó su PIN en este equipo durante el turno.'
+    return 'Sin conexión con el servidor solo puede entrar quien ya usó su PIN en este equipo durante el turno.'
   }
   if (f.hasta > Date.now()) return `Demasiados intentos. Espera ${Math.ceil((f.hasta - Date.now()) / 1000)} s.`
   if ((await derivar(pin, f.sal)) === f.hash) {
@@ -49,5 +49,5 @@ export async function probarSinConexion(usuarioId: string, pin: string): Promise
   const fallos = f.fallos + 1
   const bloquea = fallos % MAX_FALLOS === 0
   guardar({ ...leer(), [usuarioId]: { ...f, fallos, hasta: bloquea ? Date.now() + BLOQUEO_MS : 0 } })
-  return bloquea ? `Demasiados intentos. Espera ${BLOQUEO_MS / 1000} s.` : 'PIN incorrecto (sin internet).'
+  return bloquea ? `Demasiados intentos. Espera ${BLOQUEO_MS / 1000} s.` : 'PIN incorrecto (sin conexión).'
 }
