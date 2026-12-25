@@ -9,7 +9,7 @@ import { confirmar, resultado } from '../../ui/avisos'
 import { useAhora } from '../../ui/hooks'
 import { Boton, Campo, CampoNumero, Chip, Interruptor, Modal, Pagina, Segmentos, Vacio } from '../../ui/kit'
 
-const DIAS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']] as const
+export const DIAS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']] as const
 const beneficio = (p: Promocion) => (p.tipo === '2x1' ? '2x1' : p.tipo === 'porcentaje' ? `−${p.valor}%` : `a ${clp(p.valor)}`)
 
 export function Promociones() {

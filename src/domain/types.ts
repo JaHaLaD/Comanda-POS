@@ -203,6 +203,9 @@ export interface Categoria {
   nombre: string
 }
 
+/** Días 0 = domingo … 6 = sábado. Si «hasta» es menor que «desde», termina al día siguiente. */
+export interface Horario { dias: number[]; desde: string; hasta: string }
+
 export interface Producto {
   id: string
   nombre: string
@@ -213,6 +216,8 @@ export interface Producto {
   pasos: Paso[]
   activo: boolean
   agotadoManual?: boolean
+  /** Fuera de estos días y horas no se puede pedir. Sin definir: siempre. */
+  horario?: Horario
 }
 
 export interface Promocion {

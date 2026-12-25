@@ -1,8 +1,8 @@
-import { ArrowLeft, BellRing, ChevronUp, Receipt, Search, Trash2, UserPlus, X } from 'lucide-react'
+import { ArrowLeft, BellRing, ChevronUp, Clock, Receipt, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { activos, borradores, destinoDe, envioDe, sumar, unidades, vigentes } from '../../domain/cuenta'
 import { grupoDe, nombreGrupo } from '../../domain/mesas'
-import { precioVigente } from '../../domain/promos'
+import { fueraDeHorario, precioVigente } from '../../domain/promos'
 import { porciones } from '../../domain/stock'
 import { ticketsDe, type Ticket } from '../../domain/ticket'
 import type { Cuenta, Producto } from '../../domain/types'
@@ -131,7 +131,8 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
                 const { precio, promo } = precioVigente(p, s.promociones, ahora)
                 const quedan = porciones(p, s.insumos, s.config.bodega)
                 const agotado = quedan <= 0
-                const bloqueado = agotado && s.config.stockCero === 'bloquear'
+                const fuera = cuenta.app ? undefined : fueraDeHorario(p, ahora)
+                const bloqueado = !!fuera || (agotado && s.config.stockCero === 'bloquear')
                 const suyas = nuevos.filter((l) => l.productoId === p.id)
                 const enPedido = unidades(suyas)
                 return (
@@ -141,10 +142,11 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
                   >
                     <span className={`leading-snug font-bold ${enPedido && !esMesa ? 'pr-8' : ''}`}>{p.nombre}</span>
                     {p.descripcion && <span className="mt-0.5 line-clamp-2 text-xs text-tinta2">{p.descripcion}</span>}
+                    {fuera && <span className="mt-1 flex items-start gap-1 text-xs font-bold"><Clock size={14} className="mt-px shrink-0" /> {fuera}</span>}
                     {promo && <span className="mt-1 self-start rounded-md bg-ocupada px-1.5 py-0.5 text-xs font-bold text-ocupada-tx">{promo.tipo === '2x1' ? '2x1 ahora' : promo.nombre}</span>}
                     <span className="mt-auto flex w-full items-end justify-between gap-1 pt-2">
                       <span className="cifra text-lg font-extrabold">{promo && precio !== p.precio && <s className="mr-1.5 text-sm font-medium text-tinta2">{clp(p.precio)}</s>}{clp(precio)}</span>
-                      {(agotado || quedan <= 5) && <span className={`text-xs font-bold ${agotado ? 'text-peligro' : 'text-tinta2'}`}>{bloqueado ? 'Agotado' : agotado ? 'Sin stock' : `Quedan ${quedan}`}</span>}
+                      {!fuera && (agotado || quedan <= 5) && <span className={`text-xs font-bold ${agotado ? 'text-peligro' : 'text-tinta2'}`}>{bloqueado ? 'Agotado' : agotado ? 'Sin stock' : `Quedan ${quedan}`}</span>}
                     </span>
                     {enPedido > 0 && esMesa && <Marcas cuenta={cuenta} lineas={suyas} />}
                     {enPedido > 0 && !esMesa && <span className="cifra absolute top-2 right-2 grid min-w-8 place-items-center rounded-full bg-accion px-2 py-1 text-sm font-bold text-accion-tx">{enPedido}</span>}

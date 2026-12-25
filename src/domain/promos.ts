@@ -1,9 +1,21 @@
 import { repartir } from './dinero'
 import { minutosDe } from './tiempo'
-import type { Linea, Producto, Promocion } from './types'
+import type { Horario, Linea, Producto, Promocion } from './types'
 
-export function promoVigente(p: Promocion, ahora: Date): boolean {
-  if (!p.activa) return false
+export const promoVigente = (p: Promocion, ahora: Date): boolean => p.activa && enHorario(p, ahora)
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+/** Minutos para enviar lo que se anotó a tiempo. */
+export const GRACIA = 15
+/** Por qué no se puede pedir ahora; undefined si se puede. */
+export function fueraDeHorario(prod: Pick<Producto, 'horario'>, ahora: Date, gracia = 0): string | undefined {
+  const h = prod.horario
+  if (!h || enHorario(h, ahora) || (gracia && enHorario(h, new Date(ahora.getTime() - gracia * 60_000)))) return undefined
+  const dias = h.dias.length === 7 ? '' : ` (${[1, 2, 3, 4, 5, 6, 0].filter((d) => h.dias.includes(d)).map((d) => DIAS[d].slice(0, 3)).join(', ')})`
+  return `Solo de ${h.desde} a ${h.hasta}${dias}`
+}
+
+export function enHorario(p: Horario, ahora: Date): boolean {
   const t = ahora.getHours() * 60 + ahora.getMinutes()
   const desde = minutosDe(p.desde)
   const hasta = minutosDe(p.hasta)

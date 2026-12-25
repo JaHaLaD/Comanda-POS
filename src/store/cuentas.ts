@@ -5,7 +5,7 @@ import {
 import { colorNuevo, conColores } from '../domain/colores'
 import { redondeoEfectivo, repartir } from '../domain/dinero'
 import { grupoDe, nombreGrupo } from '../domain/mesas'
-import { aplicar2x1 } from '../domain/promos'
+import { aplicar2x1, fueraDeHorario, GRACIA } from '../domain/promos'
 import { CENTRAL, consumoDe, faltantes, porciones } from '../domain/stock'
 import { conClave } from '../domain/reparto'
 import { cabeceraDe, nombresDe } from '../domain/ticket'
@@ -94,6 +94,9 @@ function revisarEnvio(s: Base, c: Cuenta): Fallo {
     const p = s.productos.find((x) => x.id === l.productoId)
     if (!p) return `«${l.nombre}» ya no está en la carta. Quítalo del pedido.`
     if (p.agotadoManual && s.config.stockCero === 'bloquear') return `«${l.nombre}» está agotado.`
+    // La venta de una app ya se hizo allá: se registra igual.
+    const fuera = !c.app && fueraDeHorario(p, new Date(), GRACIA)
+    if (fuera) return `«${l.nombre}» ya no se puede enviar. ${fuera}. Quítalo del pedido.`
   }
   if (s.config.stockCero !== 'bloquear') return
   const f = faltantes(
@@ -158,6 +161,8 @@ export const sliceCuentas = (set: Set, get: Get) => {
       const s = get()
       const c = cuentaDe(s, id)
       if (!c) return 'La cuenta ya no existe.'
+      const fuera = !c.app && fueraDeHorario(prod, new Date())
+      if (fuera) return `«${prod.nombre}» no se vende a esta hora. ${fuera}.`
       // Para varios: las mismas opciones, cada uno con las suyas en su cuenta. Se agregan todas o ninguna.
       const partes = Array.isArray(o.para) ? o.para : [{ comensalId: o.para ?? o.comensalId ?? null, cantidad: o.cantidad ?? 1 }]
       const cantidad = partes.reduce((a, x) => a + x.cantidad, 0)
@@ -183,6 +188,8 @@ export const sliceCuentas = (set: Set, get: Get) => {
       const l = c?.lineas.find((x) => x.id === lineaId)
       if (!c || !l || l.estado !== 'borrador') return
       const prod = s.productos.find((p) => p.id === l.productoId)
+      const fuera = delta > 0 && prod && !c.app && fueraDeHorario(prod, new Date())
+      if (fuera) return `No puedes sumar más «${l.nombre}». ${fuera}.`
       if (delta > 0 && prod && s.config.stockCero === 'bloquear') {
         const total = borradores(c).filter((x) => x.productoId === l.productoId).reduce((a, x) => a + x.cantidad, 0)
         if (porciones(prod, s.insumos, s.config.bodega) < total + delta) return `No queda más stock de «${l.nombre}».`

@@ -3,7 +3,7 @@ import { conClave, faseDe, olvidar, olvidarComanda, pagoDe, rendicionDe, reparto
 import type { Cliente, Cuenta, Parada, Reparto, VentaApp } from '../domain/types'
 import { uid } from '../lib/id'
 import { ahoraIso, autorizacionValida, cajaAbierta, cuentaDe, usarAutorizacion, type Base, type Fallo, type Get, type Set } from './base'
-import { aplicar2x1 } from '../domain/promos'
+import { aplicar2x1, fueraDeHorario } from '../domain/promos'
 import { cerrarEn, cobrarTodo } from './cuentas'
 
 const SIN_CAJA = 'La caja está cerrada. Ábrela antes de seguir.'
@@ -142,7 +142,7 @@ export const sliceReparto = (set: Set, get: Get) => ({
       if (!c) return
       for (const l of lineas) {
         const p = s.productos.find((x) => x.id === l.productoId)
-        if (!p?.activo || p.agotadoManual) { faltan.push(l.nombre); continue }
+        if (!p?.activo || p.agotadoManual || (!c.app && fueraDeHorario(p, new Date()))) { faltan.push(l.nombre); continue }
         const mods = l.mods.flatMap((m) => { const o = p.pasos.find((x) => x.id === m.pasoId)?.opciones.find((x) => x.id === m.opcionId); return o ? [{ ...m, nombre: o.nombre, precio: o.precio }] : [] })
         if (mods.length !== l.mods.length) { faltan.push(l.nombre); continue }
         c.lineas.push(crearLinea(p, { comensalId: null, cantidad: l.cantidad, mods, nota: l.nota }, s.promociones, new Date()))

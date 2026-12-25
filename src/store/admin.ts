@@ -71,6 +71,8 @@ export const sliceAdmin = (set: Set, get: Get) => ({
   guardarProducto(p: Producto): Fallo {
     if (!p.nombre.trim()) return 'Escribe el nombre del producto.'
     if (!(p.precio >= 0)) return 'El precio no es válido.'
+    if (p.horario && !p.horario.dias.length) return 'Elige al menos un día para venderlo.'
+    if (p.horario && (!p.horario.desde || !p.horario.hasta || p.horario.desde === p.horario.hasta)) return 'Revisa el horario de venta.'
     if (!p.componentes.length) return 'Agrega al menos un componente con su estación.'
     if (p.componentes.some((c) => !c.nombre.trim())) return 'Todos los componentes necesitan nombre.'
     if (p.pasos.some((x) => !x.titulo.trim() || !x.opciones.length || x.opciones.some((o) => !o.nombre.trim())))

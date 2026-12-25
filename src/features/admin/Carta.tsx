@@ -1,13 +1,14 @@
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { margenDe } from '../../domain/insumos'
-import type { Componente, Insumo, Opcion, Paso, Producto } from '../../domain/types'
+import type { Componente, Horario, Insumo, Opcion, Paso, Producto } from '../../domain/types'
 import { clp, normalizar, plural } from '../../lib/formato'
 import { uid } from '../../lib/id'
 import { useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
 import { CantidadCorta } from './Cantidad'
-import { Boton, BotonIcono, Campo, CampoNumero, Interruptor, Lista, Modal, Pagina, Panel, Vacio } from '../../ui/kit'
+import { DIAS } from './Promociones'
+import { Boton, BotonIcono, Campo, CampoNumero, Chip, Interruptor, Lista, Modal, Pagina, Panel, Vacio } from '../../ui/kit'
 
 export function Carta() {
   const s = useStore()
@@ -31,7 +32,7 @@ export function Carta() {
               {ps.map((p) => (
                 <li key={p.id} className="flex items-center gap-2 sm:gap-4">
                   <button type="button" onClick={() => setEditar(p)} className={`flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 text-left ${p.activo ? '' : 'opacity-50'}`}>
-                    <span className="min-w-0 flex-1"><strong className="block">{p.nombre}{!p.activo && ' (oculto)'}</strong><span className="block text-sm text-tinta2">{estaciones(p)}{p.pasos.length > 0 && ` · ${plural(p.pasos.length, 'paso', 'pasos')}`}</span></span>
+                    <span className="min-w-0 flex-1"><strong className="block">{p.nombre}{!p.activo && ' (oculto)'}</strong><span className="block text-sm text-tinta2">{estaciones(p)}{p.pasos.length > 0 && ` · ${plural(p.pasos.length, 'paso', 'pasos')}`}{p.horario && ` · de ${p.horario.desde} a ${p.horario.hasta}`}</span></span>
                     <span className="cifra text-right font-bold">{clp(p.precio)}{margen(p) !== undefined && <span className={`block text-sm ${margen(p)! < 30 ? 'text-peligro' : 'font-normal text-tinta2'}`}>Margen {margen(p)}%</span>}</span>
                   </button>
                   <Boton tam="sm" variante={p.agotadoManual ? 'peligro' : 'suave'} aria-pressed={!!p.agotadoManual} onClick={() => s.alternarAgotado(p.id)}>{p.agotadoManual ? 'Agotado' : 'Disponible'}</Boton>
@@ -69,6 +70,11 @@ function Categorias({ onCerrar }: { onCerrar: () => void }) {
   )
 }
 
+/** Si el nombre ya dice el horario, «(11:00 a 15:00)», parte con ese. */
+function horarioDe(nombre: string): Horario {
+  const [, desde = '11:00', hasta = '15:00'] = /(\d\d:\d\d) a (\d\d:\d\d)/.exec(nombre) ?? []
+  return { dias: [0, 1, 2, 3, 4, 5, 6], desde, hasta }
+}
 const CORTO = 'min-h-11 rounded-lg border-2 border-linea bg-panel px-2'
 const numero = (t: string) => Number(t.replace(/\D/g, ''))
 
@@ -108,6 +114,16 @@ function Editor({ inicial, onCerrar }: { inicial: Producto; onCerrar: () => void
         <Campo etiqueta="Descripción (opcional)" value={p.descripcion ?? ''} maxLength={90} onChange={(e) => setP({ ...p, descripcion: e.target.value || undefined })} />
       </div>
       <Interruptor titulo="Visible en la carta" activo={p.activo} onCambio={(activo) => setP({ ...p, activo })} />
+      <Interruptor titulo="Vender solo en un horario" detalle="Fuera de ese horario no se puede pedir." activo={!!p.horario} onCambio={(si) => setP({ ...p, horario: si ? horarioDe(p.nombre) : undefined })} />
+      {p.horario && (
+        <div className="mb-3 space-y-3 rounded-xl bg-suave p-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Campo etiqueta="Desde" type="time" value={p.horario.desde} onChange={(e) => setP({ ...p, horario: { ...p.horario!, desde: e.target.value } })} />
+            <Campo etiqueta="Hasta" type="time" value={p.horario.hasta} onChange={(e) => setP({ ...p, horario: { ...p.horario!, hasta: e.target.value } })} ayuda={p.horario.hasta < p.horario.desde ? 'Termina al día siguiente' : undefined} />
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Días">{DIAS.map(([d, n]) => <Chip key={d} activo={p.horario!.dias.includes(d)} onClick={() => setP({ ...p, horario: { ...p.horario!, dias: p.horario!.dias.includes(d) ? p.horario!.dias.filter((x) => x !== d) : [...p.horario!.dias, d] } })}>{n}</Chip>)}</div>
+        </div>
+      )}
 
       <h3 className="mt-5 text-lg">{esCombo ? 'Componentes del combo' : 'Estación y receta'}</h3>
       <p className="mb-3 text-sm text-tinta2">Agrega componentes para armar un combo: cada uno llega a su propia estación.</p>
@@ -145,9 +161,9 @@ function Editor({ inicial, onCerrar }: { inicial: Producto; onCerrar: () => void
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         <Boton variante="borde" onClick={() => setP({ ...p, pasos: [...p.pasos, { id: uid(), titulo: '', obligatorio: true, max: 1, opciones: [{ id: uid(), nombre: '', precio: 0 }] }] })}><Plus size={18} /> Paso</Boton>
-        <label className="flex min-h-12 items-center gap-2 rounded-xl border-2 border-linea px-3">
-          <Copy size={18} /><span className="sr-only">Copiar pasos de otro producto</span>
-          <select value="" className="bg-panel" onChange={(e) => {
+        <label className="flex min-h-12 max-w-full min-w-0 items-center gap-2 rounded-xl border-2 border-linea px-3">
+          <Copy size={18} className="shrink-0" /><span className="sr-only">Copiar pasos de otro producto</span>
+          <select value="" className="min-w-0 flex-1 bg-panel" onChange={(e) => {
             const o = s.productos.find((x) => x.id === e.target.value)
             if (!o) return
             const ids = new Map(o.pasos.map((x) => [x.id, uid()]))

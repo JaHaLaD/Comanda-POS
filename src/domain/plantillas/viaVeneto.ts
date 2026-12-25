@@ -55,8 +55,9 @@ const PACKS: [nombre: string, detalle: string, precio: number, partes: [string, 
 function producto(nombre: string, descripcion: string, categoriaId: string, precio: number, partes: [string, string][], pasos: (parte: (n: number) => string) => Paso[] = () => []): Producto {
   const pid = `vv_${categoriaId}_${id(nombre)}`
   const parte = (n: number) => `${pid}-${n}`
+  const horario = /\((\d\d:\d\d) a (\d\d:\d\d)\)/.exec(nombre)
   const componentes: Componente[] = partes.map(([n, estacionId], i) => ({ id: parte(i + 1), nombre: n, estacionId, receta: [] }))
-  return { id: pid, nombre, ...(descripcion && { descripcion }), categoriaId, precio, componentes, pasos: pasos(parte), activo: true }
+  return { id: pid, nombre, ...(descripcion && { descripcion }), categoriaId, precio, componentes, pasos: pasos(parte), activo: true, ...(horario && { horario: { dias: [0, 1, 2, 3, 4, 5, 6], desde: horario[1], hasta: horario[2] } }) }
 }
 
 export function viaVeneto(d: Datos): Catalogo {
