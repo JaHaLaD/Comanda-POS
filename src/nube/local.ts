@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { cargaInicial } from '../domain/movimientos'
 import { puede } from '../domain/permisos'
+import type { Traspaso } from '../domain/traspaso'
 import type { Perfil, Usuario } from '../domain/types'
 import { useStore } from '../store'
-import { guardarLocal, leerLocal, marcarVinculado, olvidarTodo, vinculado } from '../store/almacen'
+import { guardarLocal, leerLocal, leerToken, marcarVinculado, olvidarTodo, vinculado } from '../store/almacen'
 import type { Fallo } from '../store/base'
 import { sinVentas } from '../store/sinc'
 import { olvidarPin } from './sinConexion'
@@ -107,4 +108,14 @@ export async function crearEnServidor(nombre: string, pin: string): Promise<Fall
   if (!r) return SIN_SERVIDOR
   if (r.datos.error) return r.datos.error as string
   await revisarPuerta()
+}
+
+/** Con muchas ventas el PC puede tardar: espera más que en las consultas normales. */
+export async function traspasar(t: Traspaso): Promise<{ sinPin: string[]; copia: string } | { error: string }> {
+  try {
+    const r = await fetch('/api/traspasar', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: leerToken() ?? '', ...t }), signal: AbortSignal.timeout(180_000),
+    })
+    return await r.json()
+  } catch { return { error: SIN_SERVIDOR } }
 }

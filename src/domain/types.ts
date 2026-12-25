@@ -96,6 +96,8 @@ export interface Autorizacion {
 export interface Estacion {
   id: string
   nombre: string
+  /** Minutos desde los que la comanda se pinta naranja y roja. Sin definir: domain/tiempos.ts. */
+  tiempos?: { naranjo: number; rojo: number }
 }
 
 export interface Insumo {

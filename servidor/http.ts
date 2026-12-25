@@ -16,6 +16,7 @@ const COOKIE = { cifrada: '__Host-comanda_equipo', pc: 'comanda_equipo' }
 const MAX_CONEXIONES_POR_IP = 60
 const MAX_VIVOS_POR_EQUIPO = 12
 const MAX_CUERPO = 4 * 1024 * 1024
+const MAX_TRASPASO = 24 * 1024 * 1024
 const MAX_RESPALDO = 512 * 1024 * 1024
 const DE_RESPALDO = ['respaldo_estado', 'respaldo_clave', 'respaldo_ahora'] as const
 const TIPOS: Record<string, string> = {
@@ -112,6 +113,10 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
       r.writeHead(200, { ...CABECERAS, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Length': x.length })
       r.end(x)
       return
+    }
+    if (ruta === '/api/traspasar') {
+      responder(r, 200, await respaldos.traspasar(equipo, await cuerpo(q, MAX_TRASPASO)))
+      return anunciar()
     }
     const deRespaldo = DE_RESPALDO.find((f) => ruta === `/api/${f}`)
     if (deRespaldo) return responder(r, 200, await respaldos[deRespaldo](equipo, await cuerpo(q, 2048)))

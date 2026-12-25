@@ -1,11 +1,12 @@
 import {
-  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Package, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon,
+  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
 import { frasesDe } from '../../domain/notas'
+import { ajustar, tiemposDe } from '../../domain/tiempos'
 import { puestosExtra } from '../../domain/union'
-import type { Canal, Config, TipoLocal } from '../../domain/types'
+import type { Canal, Config, Estacion, TipoLocal } from '../../domain/types'
 import { soloDatos, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
 import { LOCAL } from '../../nube/modo'
@@ -15,6 +16,7 @@ import { plural } from '../../lib/formato'
 import { Accesos } from './Accesos'
 import { Nube } from './Nube'
 import { Respaldos } from './Respaldos'
+import { Traspaso } from './Traspaso'
 import { alternarEstacion, guardarImprimeAlEnviar, imprimeAlEnviar, recibirComandas, usePreferencias } from '../produccion/impresion'
 import { ir, useRuta } from '../../ui/hooks'
 import { Boton, Campo, CampoNumero, Interruptor, Lista, Modal, Panel } from '../../ui/kit'
@@ -97,13 +99,16 @@ export function Configuracion() {
       </Panel>
     ),
     estaciones: (
-      <Panel titulo="Estaciones de producción" bajada="Cada producto o parte de un combo llega a su estación.">
+      <Panel titulo="Estaciones de producción" bajada="Cada producto o parte de un combo llega a su estación. En Producción, cada comanda cambia de color según los minutos que lleva esperando.">
         <ul className="space-y-2">
           {s.estaciones.map((e) => (
-            <li key={e.id} className="flex items-center gap-2">
+            <li key={e.id} className="space-y-3 rounded-2xl border-2 border-linea p-3">
+              <div className="flex items-center gap-2">
               <input aria-label="Nombre de la estación" defaultValue={e.nombre} maxLength={30} onBlur={(ev) => { if (ev.target.value !== e.nombre && !resultado(s.guardarEstacion(e.id, ev.target.value), 'Estación actualizada')) ev.target.value = e.nombre }} className="min-h-12 min-w-0 flex-1 rounded-xl border-2 border-linea bg-panel px-3 font-semibold" />
-              <span className="cifra w-24 text-right text-sm text-tinta2">{s.productos.filter((p) => p.componentes.some((k) => k.estacionId === e.id)).length} productos</span>
               <Boton variante="peligro" disabled={s.estaciones.length === 1} aria-label={`Eliminar ${e.nombre}`} onClick={() => setBorrar(e.id)}><Trash2 size={19} /></Boton>
+              </div>
+              <p className="cifra -mt-1 text-sm text-tinta2">{plural(s.productos.filter((p) => p.componentes.some((k) => k.estacionId === e.id)).length, 'producto', 'productos')}</p>
+              <TiemposEstacion estacion={e} />
             </li>
           ))}
         </ul>
@@ -179,7 +184,7 @@ export function Configuracion() {
         <Interruptor disabled={recibe.recibir} titulo="Imprimir comandas al enviar" detalle="Al enviar un pedido o cobrar una venta rápida se abre la impresión de 80 mm, una hoja por estación. Actívalo solo donde haya impresora." activo={imprime} onCambio={(v) => { guardarImprimeAlEnviar(v); setImprime(v) }} />
       </Panel>
     ),
-    respaldo: LOCAL ? <Respaldos /> : (
+    respaldo: LOCAL ? <div className="space-y-4"><Respaldos /><Traspaso /></div> : (
       <Panel titulo="Pruebas y respaldo">
         <Interruptor disabled={vinculado()} titulo="Modo de pruebas" detalle="Permite cambiar de perfil desde el encabezado sin PIN. Apágalo antes de operar de verdad." activo={c.modoPruebas} onCambio={(modoPruebas) => s.configurar({ modoPruebas })} />
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -302,6 +307,42 @@ function Opcion<T extends string>({ titulo, valor, opciones, onCambio }: { titul
         ))}
       </div>
     </fieldset>
+  )
+}
+
+/** Cuándo una comanda de esta estación pasa a naranjo y a rojo. */
+function TiemposEstacion({ estacion: e }: { estacion: Estacion }) {
+  const guardar = useStore((s) => s.tiemposEstacion)
+  const t = tiemposDe(e)
+  const min = (a: number, b: number) => (a >= b ? `${b} min` : `${a} a ${b} min`)
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {([['naranjo', 'Naranjo desde'], ['rojo', 'Rojo desde']] as const).map(([k, nombre]) => (
+        <div key={k} className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 font-semibold"><span className={`size-4 shrink-0 rounded-full ${k === 'rojo' ? 'bg-atrasada' : 'bg-ocupada'}`} />{nombre}</span>
+          <Minutos key={t[k]} etiqueta={`${nombre}, ${e.nombre}`} valor={t[k]} onValor={(n) => guardar(e.id, ajustar(t, k, n))} />
+        </div>
+      ))}
+      <p className="cifra grid grid-cols-3 overflow-hidden rounded-xl text-center text-sm font-bold sm:col-span-2" aria-label="Así se verá en Producción">
+        <span className="bg-accion px-1 py-2 text-accion-tx">{min(0, t.naranjo - 1)}</span>
+        <span className="bg-ocupada px-1 py-2 text-ocupada-tx">{min(t.naranjo, t.rojo - 1)}</span>
+        <span className="bg-atrasada px-1 py-2 text-atrasada-tx">{t.rojo} min o más</span>
+      </p>
+    </div>
+  )
+}
+/** Con botones para afinar, o se escribe el número. */
+function Minutos({ etiqueta, valor, onValor }: { etiqueta: string; valor: number; onValor: (n: number) => void }) {
+  const [v, setV] = useState(String(valor))
+  const boton = 'grid size-11 shrink-0 place-items-center rounded-xl bg-suave active:scale-95'
+  return (
+    <div role="group" aria-label={etiqueta} className="flex shrink-0 items-center gap-1">
+      <button type="button" aria-label="Un minuto menos" className={boton} onClick={() => onValor(valor - 1)}><Minus size={18} /></button>
+      <input aria-label={`${etiqueta} (minutos)`} inputMode="numeric" value={v} maxLength={3} onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value.replace(/\D/g, ''))}
+        onBlur={() => { if (v && Number(v) !== valor) onValor(Number(v)); setV(String(valor)) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+        className="cifra h-11 w-13 rounded-xl border-2 border-linea bg-panel text-center font-bold" />
+      <button type="button" aria-label="Un minuto más" className={boton} onClick={() => onValor(valor + 1)}><Plus size={18} /></button>
+    </div>
   )
 }
 

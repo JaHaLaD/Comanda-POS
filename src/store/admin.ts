@@ -1,6 +1,7 @@
 import { pagado } from '../domain/cuenta'
 import { abierta } from '../domain/mesas'
 import { CENTRAL, migrarBodegas } from '../domain/stock'
+import type { Tiempos } from '../domain/tiempos'
 import type { Categoria, Config, Datos, Insumo, Producto, Promocion } from '../domain/types'
 import { uid } from '../lib/id'
 import { vinculado } from './almacen'
@@ -37,8 +38,10 @@ export const sliceAdmin = (set: Set, get: Get) => ({
   guardarEstacion(id: string | undefined, nombre: string): Fallo {
     if (!nombre.trim()) return 'Escribe un nombre para la estación.'
     if (get().estaciones.some((e) => e.id !== id && e.nombre.toLowerCase() === nombre.trim().toLowerCase())) return 'Ya existe esa estación.'
-    set((s) => guardarEn(s.estaciones, { id: id ?? uid(), nombre: nombre.trim() }))
+    set((s) => guardarEn(s.estaciones, { ...s.estaciones.find((e) => e.id === id), id: id ?? uid(), nombre: nombre.trim() }))
   },
+  tiemposEstacion: (id: string, tiempos: Tiempos) =>
+    set((s) => { const e = s.estaciones.find((x) => x.id === id); if (e) e.tiempos = tiempos }),
   /** Productos, comandas y stock de la estación pasan a la de reemplazo. */
   eliminarEstacion(id: string, reemplazo: string): Fallo {
     if (id === reemplazo || !get().estaciones.some((e) => e.id === reemplazo)) return 'Elige otra estación para recibir sus productos.'

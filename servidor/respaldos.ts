@@ -88,6 +88,18 @@ export function abrirRespaldos(local: Local, carpeta: string, externas: () => st
       const { ultimo = 0, externo = 0 } = local.estadoRespaldo()
       if (Date.now() - ultimo > CADA_MS || (externas().length && Date.now() - externo > CADA_MS)) await hacer()
     },
+    /** Traer datos reemplaza lo que hay: si no se pudo guardar una copia antes, no se toca nada. */
+    async traspasar(equipo: Equipo, p: Record<string, any>): Promise<object> {
+      const r = local.comoAdmin(equipo, p.p_token, () => ({ ok: true }))
+      if ('error' in r) return r
+      const copia = `comanda-antes-del-traspaso-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.respaldo`
+      try { guardar(carpeta, copia, await unico()) } catch (e) {
+        console.error(new Date().toISOString(), 'Traspaso:', e)
+        return { error: 'No se pudo guardar una copia de lo que hay ahora, así que no se cambió nada. Revisa que el PC tenga espacio libre.' }
+      }
+      const x = local.traspasar(equipo, p)
+      return 'error' in x ? x : { ...x, copia }
+    },
     respaldo_estado: (equipo: Equipo, p: Record<string, any>) => local.comoAdmin(equipo, p.p_token, () => ({ ...local.estadoRespaldo(), externas: externas(), carpeta })),
     respaldo_clave: (equipo: Equipo, p: Record<string, any>) => local.comoAdmin(equipo, p.p_token, (yo) => { local.anotar('clave_vista', equipo.id, yo); return { clave: local.claveRespaldo() } }),
     async respaldo_ahora(equipo: Equipo, p: Record<string, any>): Promise<object> {

@@ -1,7 +1,8 @@
-import { Printer } from 'lucide-react'
+import { Printer, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { ticketDe } from '../../domain/ticket'
 import { minutosDesde } from '../../domain/tiempo'
+import { demoraDe, peor, type Demora } from '../../domain/tiempos'
 import type { Comanda, EstadoItem, Estacion, ItemComanda } from '../../domain/types'
 import { duracion } from '../../lib/formato'
 import { useStore } from '../../store'
@@ -10,6 +11,7 @@ import { Boton, Segmentos, Vacio } from '../../ui/kit'
 import { Comandas } from './Comandas'
 
 const PENDIENTES: EstadoItem[] = ['pendiente', 'preparando']
+const COLOR: Record<Demora, string> = { a_tiempo: 'bg-accion text-accion-tx', naranjo: 'bg-ocupada text-ocupada-tx', rojo: 'bg-atrasada text-atrasada-tx' }
 
 export function Produccion() {
   const { comandas, estaciones } = useStore()
@@ -20,17 +22,22 @@ export function Produccion() {
     estaciones.filter((e) => estacion === 'todas' || e.id === estacion).map((e) => ({ k, e, items: k.items.filter((i) => i.estacionId === e.id) })))
   const activas = cola.filter((t) => t.items.some((i) => PENDIENTES.includes(i.estado)))
   const listas = cola.filter((t) => !t.items.some((i) => PENDIENTES.includes(i.estado)) && t.items.some((i) => i.estado === 'listo'))
-  const cuantas = (id: string) => comandas.filter((k) => k.items.some((i) => i.estacionId === id && PENDIENTES.includes(i.estado))).length
+  const minutos = (k: Comanda) => minutosDesde(k.creadaEn, ahora)
+  const contador = (e: Estacion) => {
+    const ks = comandas.filter((k) => k.items.some((i) => i.estacionId === e.id && PENDIENTES.includes(i.estado)))
+    const d = peor(ks.map((k) => demoraDe(e, minutos(k))))
+    return ks.length > 0 && <span className={`cifra rounded-full px-2 ${d === 'a_tiempo' ? 'bg-linea text-tinta' : COLOR[d]}`}>{ks.length}</span>
+  }
 
   return (
     <div className="space-y-4 p-3 sm:p-5">
       <Segmentos
         etiqueta="Estación" className="bg-panel!" valor={estacion} onCambio={setSel}
-        opciones={[{ id: 'todas', nombre: 'Todas' }, ...estaciones.map((e) => ({ id: e.id, nombre: <>{e.nombre}{cuantas(e.id) > 0 && <span className="cifra rounded-full bg-ocupada px-2 text-ocupada-tx">{cuantas(e.id)}</span>}</> }))]}
+        opciones={[{ id: 'todas', nombre: 'Todas' }, ...estaciones.map((e) => ({ id: e.id, nombre: <>{e.nombre}{contador(e)}</> }))]}
       />
       {activas.length ? (
         <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {activas.map((t) => <TarjetaComanda key={t.k.id + t.e.id} comanda={t.k} estacion={t.e} items={t.items} minutos={minutosDesde(t.k.creadaEn, ahora)} />)}
+          {activas.map((t) => <TarjetaComanda key={t.k.id + t.e.id} comanda={t.k} estacion={t.e} items={t.items} minutos={minutos(t.k)} />)}
         </div>
       ) : <Vacio>Todo al día. Las comandas nuevas aparecen aquí solas.</Vacio>}
       {listas.length > 0 && (
@@ -40,6 +47,7 @@ export function Produccion() {
             {listas.map(({ k, e, items }) => (
               <li key={k.id + e.id} className="flex items-center gap-2 rounded-xl border-2 border-libre-borde bg-libre p-3 text-libre-tx">
                 <span className="min-w-0 flex-1"><strong className="block truncate">{k.destino}</strong><span className="block truncate text-sm">{items.filter((i) => i.estado === 'listo').map((i) => `${i.cantidad} ${i.nombre}`).join(', ')}</span></span>
+                <span className={`cifra shrink-0 rounded-full px-2 text-sm font-bold ${demoraDe(e, minutos(k)) === 'a_tiempo' ? '' : COLOR[demoraDe(e, minutos(k))]}`}>{duracion(minutos(k))}</span>
                 <EntregarBoton ids={items.filter((i) => i.estado === 'listo').map((i) => i.id)} />
               </li>
             ))}
@@ -61,13 +69,13 @@ function TarjetaComanda({ comanda, estacion, items, minutos }: { comanda: Comand
   const t = ticketDe(comanda, estacion, s.usuarios)
   const vivos = items.filter((i) => PENDIENTES.includes(i.estado))
   const sinEmpezar = vivos.some((i) => i.estado === 'pendiente')
-  const tarde = minutos >= 15
+  const demora = demoraDe(estacion, minutos)
   return (
     <article className="ticket min-w-0 rounded-t-2xl bg-panel" aria-label={`${t.area}, ${t.cabecera.clave} ${t.cabecera.valor}`}>
-      <header className={`rounded-t-2xl px-4 py-3 ${tarde ? 'bg-ocupada text-ocupada-tx' : 'bg-accion text-accion-tx'}`}>
+      <header className={`rounded-t-2xl px-4 py-3 ${COLOR[demora]}`}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="min-w-0 text-lg leading-tight break-words">{t.area}</h2>
-          <span className="cifra shrink-0 font-bold">{duracion(minutos)}</span>
+          <span className="cifra flex shrink-0 items-center gap-1.5 font-bold">{demora === 'rojo' && <TriangleAlert size={18} aria-label="Atrasada" />}{duracion(minutos)}</span>
         </div>
         <dl className="cifra mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
           <Dato nombre="Sector" valor={t.cabecera.sector} />

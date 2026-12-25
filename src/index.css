@@ -21,6 +21,8 @@
   --libre-borde: #23924a;
   --ocupada: #ff9d42;
   --ocupada-tx: #2a1500;
+  --atrasada: #c42b1f;
+  --atrasada-tx: #ffffff;
   --cuenta: #1d5fd1;
   --cuenta-tx: #ffffff;
   --reservada: #7a35c2;
@@ -63,6 +65,8 @@
   --color-libre-borde: var(--libre-borde);
   --color-ocupada: var(--ocupada);
   --color-ocupada-tx: var(--ocupada-tx);
+  --color-atrasada: var(--atrasada);
+  --color-atrasada-tx: var(--atrasada-tx);
   --color-cuenta: var(--cuenta);
   --color-cuenta-tx: var(--cuenta-tx);
   --color-reservada: var(--reservada);

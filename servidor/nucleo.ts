@@ -464,6 +464,69 @@ export function abrirLocal(archivo: string) {
         return { vistos: ms.map((m) => m.id), rechazos, ...(yo && autorizado(yo, 'equipo') && { alertas: alertas() }), filas: [...n.filas, ...deVuelta.values()], cursor: n.cursor, mas: n.mas }
       })
     },
+    // ---------- Traspaso ----------
+    /**
+     * Reemplaza carta, mesas, inventario, configuración y ventas por las de la versión anterior. Quien ya tiene PIN aquí se
+     * queda como está: nadie hereda el PIN de otra persona. respaldos.ts guarda antes una copia.
+     */
+    traspasar: (equipo: Equipo, p: Objeto) => comoAdmin(equipo, p.p_token, (yo): { ok: true; sinPin: string[] } | Falla => {
+      if (!autorizado(yo, 'configurar')) return { error: 'Tu perfil no puede cambiar la configuración.' }
+      const conId = (x: unknown): x is Objeto => esObjeto(x) && typeof x.id === 'string' && !!x.id && x.id.length <= 100
+      const cambios = p.p_cambios as Cambio[]
+      if (!Array.isArray(p.p_usuarios) || !p.p_usuarios.every(conId) || !Array.isArray(p.p_perfiles) || !p.p_perfiles.every((x: unknown) => conId(x) && typeof x.nombre === 'string' && Array.isArray(x.permisos))
+        || !Array.isArray(cambios) || !cambios.every((c) => conId(c) && COMPARTIDAS.has(c.t) && c.op === 'alta' && !c.ruta?.length && esObjeto(c.v)) || !cambios.some((c) => c.t === 'config'))
+        return { error: 'El archivo no es válido.' }
+      if (lista<{ estado: string }>('cuentas').some((c) => c.estado === 'abierta' || c.estado === 'pidiendo_cuenta'))
+        return { error: 'Hay cuentas abiertas en este servidor. Ciérralas antes de traer los datos.' }
+      return guardarSiQuedaAdmin(() => {
+        const nuevaFila = (t: string, id: string, datos: Objeto, cuando = Date.now()) => {
+          hacer('delete from filas where t = ? and id = ?', t, id)
+          escribir(t, id, datos)
+          // Lo cerrado hace días conserva su fecha: queda en el PC sin llenar los celulares.
+          hacer('update filas set cambiado = ? where t = ? and id = ?', cuando, t, id)
+        }
+        for (const x of p.p_perfiles as Perfil[]) escribir('perfiles', x.id, { id: x.id, nombre: texto(x.nombre, 60), permisos: x.permisos, vistaSimple: x.vistaSimple === true })
+        const perfiles = lista<Perfil>('perfiles')
+        const igual = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+        const conPin = (id: string) => !!uno('select 1 from pins where usuario_id = ?', id)
+        const ids = new Map<string, string>()
+        const sinPin: string[] = []
+        const propios = lista<Usuario>('usuarios')
+        for (const u of p.p_usuarios as Usuario[]) {
+          const nombre = texto(u.nombre, 60) || u.id
+          const mismo = u.id === yo ? usuario(yo) : propios.find((x) => conPin(x.id) && igual(x.nombre, nombre))
+          if (mismo) { ids.set(u.id, mismo.id); continue }
+          const ocupados = new Set([...lista<Usuario>('usuarios').filter((x) => conPin(x.id)).map((x) => x.id), ...ids.values()])
+          // Traído antes con otro número: se actualiza, no se duplica.
+          let id = propios.find((x) => igual(x.nombre, nombre) && !ocupados.has(x.id))?.id ?? u.id
+          if (ocupados.has(id) || !/^#\d{2,}$/.test(id)) {
+            const mayor = Math.max(0, ...[...lista<Usuario>('usuarios'), ...(p.p_usuarios as Usuario[])].map((x) => Number(x.id.slice(1)) || 0), ...[...ids.values()].map((x) => Number(x.slice(1)) || 0))
+            id = `#${String(mayor + 1).padStart(2, '0')}`
+          }
+          ids.set(u.id, id)
+          escribir('usuarios', id, {
+            id, nombre, perfilId: perfiles.some((x) => x.id === u.perfilId) ? u.perfilId : perfiles[perfiles.length - 1].id, activo: u.activo !== false,
+            ...(Array.isArray(u.permisosPropios) && { permisosPropios: u.permisosPropios }),
+          })
+          if (u.activo !== false) sinPin.push(`${nombre} ${id}`)
+        }
+        // Las ventas siguen a nombre de quien las hizo, aunque aquí tenga otro número.
+        const cambiados = new Map([...ids].filter(([a, b]) => a !== b))
+        const traducir = (x: unknown): unknown =>
+          typeof x === 'string' ? cambiados.get(x) ?? x : Array.isArray(x) ? x.map(traducir) : esObjeto(x) ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, traducir(v)])) : x
+        const llegan = new Set(cambios.map((c) => `${c.t} ${c.id}`))
+        for (const f of todos<{ t: string; id: string; datos: string }>("select t, id, datos from filas where borrado = 0 and t not in ('usuarios', 'perfiles', 'turnos')"))
+          if (COMPARTIDAS.has(f.t) && !llegan.has(`${f.t} ${f.id}`)) escribir(f.t, f.id, JSON.parse(f.datos), true)
+        for (const c of cambios) {
+          const v = { ...(cambiados.size ? (traducir(c.v) as Objeto) : (c.v as Objeto)), id: c.id } as Objeto
+          if (c.t === 'turnos' && !v.fin) continue
+          nuevaFila(c.t, c.id, v, fechaDe(c.t, v))
+        }
+        anotar('datos_traspasados', equipo.id, yo, `${cambios.filter((c) => c.t === 'productos').length} productos, ${cambios.filter((c) => c.t === 'cuentas').length} cuentas`)
+        return { ok: true as const, sinPin }
+      })
+    }),
+
     // ---------- Respaldos ----------
     comoAdmin, anotar,
     /** Se crea una vez y se anota en papel: con ella se recupera el local en otro PC. */
@@ -525,6 +588,13 @@ export function abrirLocal(archivo: string) {
     }
   }
   return api
+}
+
+/** Cuándo terminó algo que ya se cerró. Lo que sigue en curso cuenta como de ahora. */
+function fechaDe(t: string, v: Objeto): number {
+  const f = t === 'cuentas' || t === 'cajas' ? v.cerradaEn : t === 'comandas' ? v.creadaEn : t === 'turnos' ? v.fin : t === 'reservas' && v.estado !== 'pendiente' ? v.fechaHora : ['autorizaciones', 'movimientos_stock'].includes(t) ? v.fecha : undefined
+  const n = Date.parse(f)
+  return Number.isFinite(n) ? Math.min(n, Date.now()) : Date.now()
 }
 
 const esObjeto = (x: unknown): x is Objeto => typeof x === 'object' && x !== null && !Array.isArray(x)
