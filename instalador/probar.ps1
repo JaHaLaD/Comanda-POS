@@ -5,11 +5,26 @@ $Programa = "$env:ProgramFiles\Comanda"; $Datos = "$env:ProgramData\Comanda"; $M
 if (Test-Path $Datos) { throw 'Este PC ya tiene datos de Comanda: no se prueba aquí.' }
 function Ok($v, $que) { if (-not $v) { throw "FALLA · $que" }; Write-Host "ok · $que" }
 function Node { & "$Programa\node.exe" @args; if ($LASTEXITCODE) { throw "FALLA · $args" } }
+function Diagnostico {
+  $ErrorActionPreference = 'Continue'
+  Write-Host '--- registro'; Get-Content "$Datos\servidor.log" -Tail 30 | Write-Host
+  Write-Host '--- archivos'; Get-ChildItem $Datos, $Programa | Out-String | Write-Host
+  icacls $Datos | Write-Host; icacls $Programa | Write-Host
+  Write-Host '--- procesos'; Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Format-List ProcessId, CreationDate, CommandLine, UserModeTime | Out-String | Write-Host
+  Get-NetTCPConnection -State Listen | Where-Object LocalPort -in 7080, 7443 | Out-String | Write-Host
+  schtasks /Query /TN 'Comanda Servidor' /FO LIST /V | Select-String 'Status|Last' | Write-Host
+  Write-Host '--- a mano, con la misma cuenta'
+  $pista = "$env:PUBLIC\comanda-pista"; New-Item -ItemType Directory $pista -Force | Out-Null; icacls $pista /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
+  $orden = "/c cd /d `"$Programa`" & set > $pista\entorno.txt & node.exe servidor.mjs --puerto 7081 --puerto-cifrado 7444 > $pista\salida.txt 2>&1 < NUL"
+  Register-ScheduledTask -TaskName 'Comanda pista' -Action (New-ScheduledTaskAction -Execute cmd.exe -Argument $orden) -Principal (New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount) | Out-Null
+  Start-ScheduledTask 'Comanda pista'; Start-Sleep 15
+  Get-Content "$pista\salida.txt" | Write-Host
+  Get-Content "$pista\entorno.txt" | Select-String 'ProgramData|USERNAME|TEMP|USERPROFILE' | Write-Host
+}
 function Responde($segundos) {
   $t = [Diagnostics.Stopwatch]::StartNew()
   while ($t.Elapsed.TotalSeconds -lt $segundos) { try { Invoke-RestMethod http://localhost:7080/api/estado -TimeoutSec 2 | Out-Null; return [int]$t.Elapsed.TotalSeconds } catch { Start-Sleep -Milliseconds 500 } }
-  Get-Content "$Datos\servidor.log" -Tail 30 -ErrorAction SilentlyContinue | Write-Host
-  schtasks /Query /TN 'Comanda Servidor' /V /FO LIST | Write-Host
+  Diagnostico
   throw "FALLA · el servidor no respondió en $segundos s"
 }
 function Correr($exe, $con) { $p = Start-Process $exe -ArgumentList $con -Wait -PassThru; Ok ($p.ExitCode -eq 0) "$(Split-Path $exe -Leaf) $con termina bien" }
