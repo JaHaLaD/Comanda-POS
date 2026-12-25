@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url'
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..')
 const [de, a] = [join(raiz, 'node_modules'), join(raiz, 'dist-local', 'lector')]
 rmSync(a, { recursive: true, force: true })
-const nucleos = ['tesseract-core-lstm', 'tesseract-core-simd-lstm', 'tesseract-core-relaxedsimd-lstm'].flatMap((n) => [`${n}.js`, `${n}.wasm`])
+// En Node, tesseract.js siempre pide las variantes completas (sin «-lstm»), una según el procesador.
+const nucleos = ['tesseract-core', 'tesseract-core-simd', 'tesseract-core-relaxedsimd'].flatMap((n) => [`${n}.js`, `${n}.wasm`])
 const copiar = (paquete, partes) => { for (const p of partes) cpSync(join(de, paquete, p), join(a, 'node_modules', paquete, p), { recursive: true }) }
 copiar('tesseract.js', ['src', 'package.json', 'LICENSE.md'])
 copiar('tesseract.js-core', [...nucleos, 'package.json', 'LICENSE'])
