@@ -2,7 +2,7 @@
 
 POS y ERP gastronómico como aplicación web progresiva: mesas, comandas por estación, cobro dividido, caja, inventario y reservas. Fase 1.
 
-Vite · React · TypeScript · Tailwind CSS · Lucide · Zustand. Funciona sin conexión y guarda todo en el dispositivo.
+Vite · React · TypeScript · Tailwind CSS · Lucide · Zustand. Hay dos versiones: la de un solo equipo, que guarda todo en el dispositivo, y Comanda Servidor, que une a los equipos del local por su propia red. Ninguna necesita internet para trabajar ni servicios de terceros.
 
 ## Empezar
 
@@ -65,18 +65,19 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 - **Comandas.** Un ticket por estación, en 40 columnas (80 mm). `src/domain/ticket.ts` define el formato; la pantalla de Producción y el papel usan los mismos datos.
 - **Mensajes a estación.** Solo se habilitan las estaciones con productos nuevos en el pedido. Se guardan en la cuenta hasta enviar o cobrar.
 - **Venta rápida.** No abre mesa: la comanda sale al pagar, dividida por estación.
+- **Colores por espera.** Cada estación define desde qué minuto su comanda pasa a naranjo y a rojo (`domain/tiempos.ts`, Configuración → Estaciones).
 - **Imprimir al enviar.** Es una preferencia de cada equipo (Configuración → Impresión), no del local.
 
 ## Comanda Servidor (red del local)
 
-Reemplazará a Supabase: un PC del local guarda los datos y sirve la app a los demás equipos, sin internet.
+Un PC del local guarda los datos y sirve la app a los demás equipos, sin internet.
 
 ```bash
 npm run build:local
 npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender a la red
 ```
 
-- **Código.** `servidor/nucleo.ts` tiene los datos y las reglas (SQLite incluido en Node, cada venta se fuerza al disco); `servidor/http.ts`, la entrada por la red; `src/nube/local.ts`, el lado de la app. Compilada así, la app no contiene Supabase.
+- **Código.** `servidor/nucleo.ts` tiene los datos y las reglas (SQLite incluido en Node, cada venta se fuerza al disco); `servidor/http.ts`, la entrada por la red; `src/nube/local.ts`, el lado de la app. Compilada así, la app no usa ningún servicio externo.
 - **Equipos.** Sin la llave de un equipo aprobado solo se puede descargar la app y probar un código (8 caracteres, un uso, 10 minutos). La llave va en una cookie `HttpOnly`; el servidor guarda su huella. Quitar un equipo lo corta al momento y borra sus datos cuando se conecta.
 - **Firmas.** Un equipo solo puede enviar cambios a nombre de quien escribió su PIN en él.
 - **Cifrado.** `servidor/certificados.ts` crea la autoridad del local (`autoridad.pem`, secreta), que solo puede firmar direcciones de redes privadas. Los demás equipos la instalan una vez y entran por `https://IP:7443`. Por `http://IP:7080` otro equipo solo recibe el certificado, y solo mientras haya un código vigente; el propio PC usa `http://localhost:7080`.
@@ -87,34 +88,20 @@ npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender
 - **Respaldos.** Uno al día, cifrado (AES-256-GCM), en `ProgramData\Comanda\respaldos` y en cada unidad que tenga una carpeta `ComandaRespaldos`. Se abren solo con la clave de recuperación (Configuración → Respaldos) y se cargan en un servidor recién instalado.
 - **Impresión.** El equipo con «Imprimir las comandas de todos los equipos» saca en papel lo que llega de los demás. `Comanda.exe` abre Edge con `--kiosk-printing`: imprime en la impresora predeterminada, sin preguntar.
 - **Sin acceso.** «Código de emergencia», en el menú Inicio, crea un código si ningún equipo puede entrar.
-- **Pendiente.** Traspaso de datos desde Supabase.
-- **Misma regla en dos lugares.** Mientras exista Supabase, `servidor/nucleo.ts` y `supabase/*.sql` deben cambiar juntos.
-
-## Nube (Supabase)
-
-`supabase/01_base.sql` crea las tablas, la seguridad y las funciones. Se pega completo en el SQL Editor, después de crear la cuenta de los equipos en Authentication → Users, y se puede ejecutar más de una vez. Después se ejecuta igual `supabase/02_sincronizar.sql`, que comparte mesas, pedidos, carta y caja.
-
-- **Vincular.** Configuración → Nube, con la cuenta de los equipos. La primera vez crea el local; el resto del equipo queda sin PIN hasta que se le asigne.
-- **PIN.** Con el equipo vinculado los valida el servidor (bcrypt, bloqueo creciente cada cinco fallos). Los hash viven en el esquema `privado`, que la API no publica.
-- **Escritura.** Nadie escribe directo en las tablas: solo las funciones, que revisan la sesión y los permisos.
-- **Sin internet.** Entra o aprueba quien ya usó su PIN en ese equipo durante el turno (máximo 12 h). Lo aprobado queda «por revisar» en Autorizaciones.
-- **Código.** `src/nube/equipo.ts` es la única puerta para verificar un PIN; sin vincular, usa el store local.
+- **Traspaso.** Configuración → Respaldos → «Traer datos de la versión anterior» carga el archivo de «Descargar respaldo» (`domain/traspaso.ts`, `traspasar` en `servidor/nucleo.ts`). Guarda antes una copia cifrada, avisa si hay cuentas abiertas y no toca los PIN: si el número de una persona ya es de otra con PIN, recibe uno nuevo y sus ventas la siguen.
 
 ### Datos compartidos
 
 - **Movimientos.** Toda acción pasa por `set` en `src/store/index.ts`, que anota qué cambió (`src/domain/movimientos.ts`) en la misma escritura que los datos. `src/nube/sincronizar.ts` los envía en orden; el servidor reconoce cada uno por su id y no lo aplica dos veces. El stock viaja como sumas y restas.
-- **En vivo.** Cada equipo escucha por Supabase Realtime la tabla `pulso`, una sola fila que cambia cuando hay novedades, y las pide al momento. Sin esa señal revisa cada 20 s; con ella, cada 60 s como seguro.
-- **Misma regla en dos lugares.** `aplicarEn` (TypeScript) y `privado.aplicar_en` (SQL) deben cambiar juntas.
-- **Choques.** Se conservan ambos pagos y Caja avisa; dos cuentas en una mesa se muestran y se pueden juntar; un pedido tardío reabre la cuenta; enviar o anular dos veces lo mismo vale una. Lo rechazado queda a la vista en Configuración → Nube.
-- **Operación 100% Local.** Es de cada equipo: anota todo sin enviar ni recibir, y al apagarla lo envía. El PIN se sigue validando en el servidor si hay internet.
+- **En vivo.** Cada equipo escucha `/api/vivo`, que avisa cuando hay novedades, y las pide al momento. Sin esa señal revisa cada 20 s; con ella, cada 60 s como seguro.
+- **Sin el PC.** Entra o aprueba quien ya usó su PIN en ese equipo durante el turno (máximo 12 h). Lo aprobado queda «por revisar» en Autorizaciones.
+- **Choques.** Se conservan ambos pagos y Caja avisa; dos cuentas en una mesa se muestran y se pueden juntar; un pedido tardío reabre la cuenta; enviar o anular dos veces lo mismo vale una. Lo rechazado queda a la vista en Configuración → Servidor y equipos.
+- **Operación 100% Local.** Es de cada equipo: anota todo sin enviar ni recibir, y al apagarla lo envía. El PIN se sigue validando en el servidor si responde.
 - **Historial.** Los equipos guardan 8 días de cuentas cerradas y 31 de cajas y autorizaciones; el resto queda en el servidor.
-- **Confianza.** El servidor revisa los permisos de quien figura en cada movimiento, pero lo hecho sin internet depende de la cuenta de los equipos: si se pierde un celular, cambia su contraseña.
-
-`supabase/pruebas/correr.sh` prueba todo en un PostgreSQL temporal.
 
 ## Límites de esta fase
 
-- **Un dispositivo, una base de datos.** Las pestañas del mismo navegador se sincronizan; dos tablets distintas, no.
+- **Versión de un solo equipo.** Las pestañas del mismo navegador se sincronizan; dos tablets distintas, no. Para eso está Comanda Servidor.
 - **SII.** La opción deja las boletas en cola, pero no se emite nada hasta conectar un proveedor certificado.
-- **Datos locales.** Mesas, pedidos, carta y caja siguen en el navegador, aunque el equipo esté vinculado: quien tenga acceso al navegador puede leerlos o alterarlos.
+- **Datos en el navegador.** Cada equipo guarda una copia de lo reciente: quien tenga acceso al celular desbloqueado puede leerla.
 - **Impresión.** Usa el diálogo del navegador, que pide confirmar cada vez; no hay conexión directa con impresoras térmicas.

@@ -24,7 +24,7 @@ export const soloDatos = (s: Base) => Object.fromEntries(CAMPOS.map((k) => [k, s
 export const useStore = create<Estado>()(
   persist<Estado, [], [], Datos & Pick<Base, 'sinc'>>(
     (setZ, getZ) => {
-      /** Toda acción pasa por aquí: además de aplicarla, anota qué cambió para enviarlo a la nube. */
+      /** Toda acción pasa por aquí: además de aplicarla, anota qué cambió para enviarlo al servidor. */
       const set: Set = (fn) => setZ((antes) => {
         const ahora = produce(antes, (s) => void fn(s as Base))
         if (!antes.sinc.activa || ahora === antes) return ahora

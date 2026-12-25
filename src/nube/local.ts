@@ -111,10 +111,10 @@ export async function crearEnServidor(nombre: string, pin: string): Promise<Fall
 }
 
 /** Con muchas ventas el PC puede tardar: espera más que en las consultas normales. */
-export async function traspasar(t: Traspaso): Promise<{ sinPin: string[]; copia: string } | { error: string }> {
+export async function traspasar(t: Traspaso, descartar: boolean): Promise<{ sinPin: string[]; copia: string } | { error: string; codigo?: string }> {
   try {
     const r = await fetch('/api/traspasar', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: leerToken() ?? '', ...t }), signal: AbortSignal.timeout(180_000),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: leerToken() ?? '', p_descartar: descartar, ...t }), signal: AbortSignal.timeout(180_000),
     })
     return await r.json()
   } catch { return { error: SIN_SERVIDOR } }

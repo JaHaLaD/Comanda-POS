@@ -476,8 +476,9 @@ export function abrirLocal(archivo: string) {
       if (!Array.isArray(p.p_usuarios) || !p.p_usuarios.every(conId) || !Array.isArray(p.p_perfiles) || !p.p_perfiles.every((x: unknown) => conId(x) && typeof x.nombre === 'string' && Array.isArray(x.permisos))
         || !Array.isArray(cambios) || !cambios.every((c) => conId(c) && COMPARTIDAS.has(c.t) && c.op === 'alta' && !c.ruta?.length && esObjeto(c.v)) || !cambios.some((c) => c.t === 'config'))
         return { error: 'El archivo no es válido.' }
-      if (lista<{ estado: string }>('cuentas').some((c) => c.estado === 'abierta' || c.estado === 'pidiendo_cuenta'))
-        return { error: 'Hay cuentas abiertas en este servidor. Ciérralas antes de traer los datos.' }
+      const abiertas = lista<{ estado: string }>('cuentas').filter((c) => c.estado === 'abierta' || c.estado === 'pidiendo_cuenta').length
+      if (abiertas && p.p_descartar !== true)
+        return { error: abiertas === 1 ? 'Hay 1 cuenta abierta en este servidor. Ciérrala antes, o descártala si es una prueba.' : `Hay ${abiertas} cuentas abiertas en este servidor. Ciérralas antes, o descártalas si son pruebas.`, codigo: 'abiertas' }
       return guardarSiQuedaAdmin(() => {
         const nuevaFila = (t: string, id: string, datos: Objeto, cuando = Date.now()) => {
           hacer('delete from filas where t = ? and id = ?', t, id)

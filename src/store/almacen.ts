@@ -1,9 +1,6 @@
 import type { StateStorage } from 'zustand/middleware'
 
-/**
- * Único punto de contacto con el almacenamiento. Para conectar Supabase basta con entregar otro
- * StateStorage (sus métodos pueden ser asíncronos) y cambiar `almacen` aquí.
- */
+/** Único punto de contacto con el almacenamiento del equipo. */
 export const eventoSinEspacio = 'comanda:sin-espacio'
 
 const almacenLocal: StateStorage = {
@@ -26,10 +23,9 @@ export const leerSesion = () => sessionStorage.getItem(CLAVE_SESION)
 export const guardarSesion = (id: string | null) =>
   id ? sessionStorage.setItem(CLAVE_SESION, id) : sessionStorage.removeItem(CLAVE_SESION)
 
-/** El equipo está conectado a la nube: personas y PIN los valida el servidor. */
+/** El equipo trabaja con Comanda Servidor: personas y PIN los valida el PC del local. */
 const CLAVE_VINCULO = 'comanda-vinculado'
 const CLAVE_TOKEN = 'comanda-token'
-const CLAVE_PREVIO = 'comanda-equipo-previo'
 export const vinculado = () => localStorage.getItem(CLAVE_VINCULO) === 'si'
 export const marcarVinculado = (v: boolean) => (v ? localStorage.setItem(CLAVE_VINCULO, 'si') : localStorage.removeItem(CLAVE_VINCULO))
 
@@ -47,7 +43,11 @@ export const leerToken = () => sessionStorage.getItem(CLAVE_TOKEN)
 export const guardarToken = (t: string | null) =>
   t ? sessionStorage.setItem(CLAVE_TOKEN, t) : sessionStorage.removeItem(CLAVE_TOKEN)
 
-/** Personas y perfiles que había antes de vincular, para poder volver atrás. */
-export const leerPrevio = () => localStorage.getItem(CLAVE_PREVIO)
-export const guardarPrevio = (json: string | null) =>
-  json ? localStorage.setItem(CLAVE_PREVIO, json) : localStorage.removeItem(CLAVE_PREVIO)
+/** Lo que guardaba la versión con Supabase: se lee una vez y se borra. */
+export function quitarVinculoViejo(): string | null {
+  const previo = localStorage.getItem('comanda-equipo-previo')
+  for (const k of ['comanda-equipo-previo', 'comanda-equipo', 'comanda-pin-temporal']) localStorage.removeItem(k)
+  marcarVinculado(false)
+  guardarToken(null)
+  return previo
+}

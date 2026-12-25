@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** Varios equipos reales (el store de la app) contra Comanda Servidor. Mismos casos que supabase/pruebas/sincronizar.test.ts. */
+/** Varios equipos reales (el store de la app) contra Comanda Servidor. */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cargaInicial } from '../src/domain/movimientos'
 import { sinVentas } from '../src/store/sinc'

@@ -15,21 +15,23 @@ export function Traspaso() {
   const [datos, setDatos] = useState<Datos>()
   const [conVentas, setConVentas] = useState(false)
   const [ocupado, setOcupado] = useState(false)
+  const [hayAbiertas, setHayAbiertas] = useState(false)
   const [error, setError] = useState<string>()
   const [listo, setListo] = useState<{ sinPin: string[]; copia: string }>()
   const abrir = async (f: File) => {
     const d = leerArchivo(await f.text())
     if ('error' in d) return resultado(d.error)
     setError(undefined)
+    setHayAbiertas(false)
     setConVentas(false)
     setDatos(d)
   }
-  const traer = async () => {
+  const traer = async (descartar = false) => {
     setOcupado(true)
     setError(undefined)
-    const r = await traspasar(paraTraspasar(datos!, conVentas))
+    const r = await traspasar(paraTraspasar(datos!, conVentas), descartar)
     setOcupado(false)
-    if ('error' in r) return setError(r.error)
+    if ('error' in r) { setHayAbiertas(r.codigo === 'abiertas'); return setError(r.error) }
     setDatos(undefined)
     setListo(r)
     void sincronizarAhora()
@@ -47,7 +49,12 @@ export function Traspaso() {
       {datos && (
         <Modal
           titulo="¿Qué quieres traer?" ancho="max-w-md" onCerrar={() => { if (!ocupado) setDatos(undefined) }}
-          pie={<Boton className="w-full" disabled={ocupado} onClick={() => void traer()}>{ocupado ? 'Trayendo… no cierres esta pantalla' : 'Reemplazar y traer'}</Boton>}
+          pie={
+            <div className="w-full">
+              <p role="alert" className="mb-3 font-semibold text-peligro empty:hidden">{error}</p>
+              <Boton variante={hayAbiertas ? 'peligro' : undefined} className="w-full" disabled={ocupado} onClick={() => void traer(hayAbiertas)}>{ocupado ? 'Trayendo… no cierres esta pantalla' : hayAbiertas ? 'Descartar cuentas abiertas y traer' : 'Reemplazar y traer'}</Boton>
+            </div>
+          }
         >
           <p className="rounded-xl bg-suave p-3"><strong className="block break-words">{datos.config.nombreLocal}</strong>
             {plural(datos.productos.length, 'producto', 'productos')} · {plural(datos.mesas.length, 'mesa', 'mesas')} · {plural(datos.insumos.length, 'insumo', 'insumos')} · {plural(datos.usuarios.filter((u) => u.activo).length, 'persona', 'personas')} · {plural(datos.cuentas.length, 'cuenta', 'cuentas')}
@@ -63,7 +70,6 @@ export function Traspaso() {
             ))}
           </fieldset>
           <p className="mt-4 text-sm font-semibold">Se reemplaza lo que hay ahora en este servidor, incluidas sus ventas. Antes se guarda una copia. Tu PIN y los de quienes ya entran aquí no cambian.</p>
-          <p role="alert" className="mt-2 font-semibold text-peligro empty:hidden">{error}</p>
         </Modal>
       )}
       {listo && (

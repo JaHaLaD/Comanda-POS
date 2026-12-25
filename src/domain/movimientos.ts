@@ -2,7 +2,7 @@ import type { Datos } from './types'
 
 /**
  * Cada acción se guarda como un movimiento: la lista exacta de lo que cambió. El servidor los aplica en orden y una
- * sola vez (supabase/02_sincronizar.sql); las mismas reglas de aquí permiten volver a poner lo pendiente encima.
+ * sola vez (servidor/nucleo.ts); las mismas reglas de aquí permiten volver a poner lo pendiente encima.
  */
 export type Paso = string | { id: string }
 export interface Cambio {

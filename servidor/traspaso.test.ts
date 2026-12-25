@@ -91,7 +91,10 @@ it('no se puede con cuentas abiertas, sin permiso ni con un archivo adulterado, 
   expect(await traer(archivo(), false, { p_token: garzon })).toHaveProperty('error')
   const cuenta = { ...base.cuentas[0], id: 'c1', estado: 'abierta', lineas: [], pagos: [] }
   local.sincronizar(equipo, { p_movimientos: [{ id: 'm', fecha: 'x', usuarioId: '#01', cambios: [{ t: 'cuentas', id: 'c1', op: 'alta', v: cuenta }] }], p_cursor: 0 })
-  expect((await traer(archivo(), false)).error).toMatch(/abiertas/)
+  expect(await traer(archivo(), false)).toMatchObject({ codigo: 'abiertas' })
+  expect(vivas('cuentas')).toHaveLength(1)
+  expect((await traer(archivo(), false, { p_descartar: true })).ok).toBe(true)
+  expect(vivas('cuentas')).toEqual([])
 })
 it('reconoce un archivo que no es de Comanda', () => {
   for (const x of ['hola', '[]', 'null', '{"config":{}}', JSON.stringify({ ...archivo(), mesas: [1] })]) expect(leerArchivo(x)).toHaveProperty('error')

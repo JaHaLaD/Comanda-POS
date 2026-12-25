@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon,
+  ArrowLeft, ChefHat, ChevronRight, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
@@ -10,7 +10,6 @@ import type { Canal, Config, Estacion, TipoLocal } from '../../domain/types'
 import { soloDatos, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
 import { LOCAL } from '../../nube/modo'
-import { vinculado } from '../../store/almacen'
 import { usePuerta } from '../../nube/local'
 import { plural } from '../../lib/formato'
 import { Accesos } from './Accesos'
@@ -52,8 +51,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
     { id: 'cobro', nombre: 'Propinas, comprobantes y jornada', Icono: Receipt },
   ] },
   { nombre: 'Este equipo', secciones: [
-    LOCAL ? { id: 'nube', nombre: 'Servidor y equipos', Icono: Server } : { id: 'nube', nombre: 'Nube', Icono: Cloud },
-    ...(LOCAL ? [{ id: 'accesos' as const, nombre: 'Registro de accesos', Icono: ShieldAlert }] : []),
+    ...(LOCAL ? [{ id: 'nube' as const, nombre: 'Servidor y equipos', Icono: Server }, { id: 'accesos' as const, nombre: 'Registro de accesos', Icono: ShieldAlert }] : []),
     { id: 'impresion', nombre: 'Impresión', Icono: Printer },
     { id: 'respaldo', nombre: LOCAL ? 'Respaldos' : 'Pruebas y respaldo', Icono: DatabaseBackup },
   ] },
@@ -163,9 +161,7 @@ export function Configuracion() {
         </div>
       </Panel>
     ),
-    nube: (
-      <Nube />
-    ),
+    nube: <Nube />,
     accesos: <Accesos />,
     impresion: (
       <Panel titulo="Impresión" bajada="Solo afecta al celular, tablet o computador que estás usando.">
@@ -186,7 +182,7 @@ export function Configuracion() {
     ),
     respaldo: LOCAL ? <div className="space-y-4"><Respaldos /><Traspaso /></div> : (
       <Panel titulo="Pruebas y respaldo">
-        <Interruptor disabled={vinculado()} titulo="Modo de pruebas" detalle="Permite cambiar de perfil desde el encabezado sin PIN. Apágalo antes de operar de verdad." activo={c.modoPruebas} onCambio={(modoPruebas) => s.configurar({ modoPruebas })} />
+        <Interruptor titulo="Modo de pruebas" detalle="Permite cambiar de perfil desde el encabezado sin PIN. Apágalo antes de operar de verdad." activo={c.modoPruebas} onCambio={(modoPruebas) => s.configurar({ modoPruebas })} />
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <Boton variante="borde" onClick={descargar}><Download size={20} /> Descargar respaldo</Boton>
           <Boton variante="borde" onClick={() => archivo.current?.click()}><Upload size={20} /> Cargar respaldo</Boton>
@@ -211,7 +207,7 @@ export function Configuracion() {
     mesas: `${c.apertura === 'directa' ? 'Apertura directa' : 'Con comensales'} · alerta ${c.minutosAlerta} min`,
     stock: `${c.bodega === 'unica' ? 'Bodega única' : 'Bodega por estación'} · ${c.stockCero === 'bloquear' ? 'bloquea sin stock' : 'solo advierte'}`,
     cobro: `Propina ${c.propinaPct}% · corte ${c.horaCorte}`,
-    nube: !vinculado() ? 'Sin vincular' : !s.sinc.activa ? 'Vinculado, sin compartir datos' : s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
+    nube: s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
     accesos: alertas ? `${plural(alertas, 'aviso', 'avisos')} por revisar` : 'Ingresos, equipos e intentos rechazados',
     impresion: recibe.recibir ? 'Imprime lo de todos los equipos' : imprime ? 'Imprime al enviar' : 'Impresión manual',
     respaldo: LOCAL ? 'Copia diaria cifrada' : c.modoPruebas ? 'Modo de pruebas encendido' : 'Descargar o cargar datos',

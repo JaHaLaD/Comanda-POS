@@ -2,8 +2,9 @@ import { permisosDe, puede } from '../domain/permisos'
 import type { Autorizacion, Datos, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario } from '../domain/types'
 import { uid } from '../lib/id'
 import { hashPin } from '../lib/sha256'
-import { guardarPrevio, leerPrevio, vinculado } from './almacen'
+import { vinculado } from './almacen'
 import { ahoraIso, type Fallo, type Get, type Set } from './base'
+import { datosDePrueba } from './seed'
 
 const MAX_FALLOS = 5
 const BLOQUEO_SEG = 30
@@ -51,7 +52,7 @@ export const sliceSesion = (set: Set, get: Get) => {
       if (e) return e
       entrar(usuarioId)
     },
-    /** El PIN ya fue validado por la capa de nube. Con turno del servidor, reemplaza al local. */
+    /** El PIN ya fue validado por el servidor. Con turno del servidor, reemplaza al local. */
     entrarVerificado(usuarioId: string, turno?: Turno): void {
       if (turno && !get().turnos.some((t) => t.id === turno.id))
         set((s) => {
@@ -74,11 +75,18 @@ export const sliceSesion = (set: Set, get: Get) => {
         s.perfiles = perfiles
         s.config.modoPruebas = false
       }),
-    prepararVinculo: () => guardarPrevio(JSON.stringify({ usuarios: get().usuarios, perfiles: get().perfiles })),
-    restaurarEquipoLocal() {
-      const previo = leerPrevio()
-      if (previo) set((s) => void Object.assign(s, JSON.parse(previo) as Pick<Datos, 'usuarios' | 'perfiles'>))
-      guardarPrevio(null)
+    /** Este equipo estuvo vinculado a la nube que ya no existe: sigue solo, con las mismas personas y los PIN de antes de vincularlo. */
+    volverAEquipoSolo(previo: Usuario[]) {
+      const conPin = get().usuarios.map((u) => {
+        const { sinPin: _, ...x } = u
+        const p = previo.find((y) => y.id === u.id && y.pinHash)
+        return p ? { ...x, pinHash: p.pinHash, sal: p.sal } : { ...x, sinPin: true }
+      })
+      set((s) => {
+        if (quedaAdmin({ usuarios: conPin.filter((u) => u.pinHash), perfiles: s.perfiles })) s.usuarios = conPin
+        else Object.assign(s, (({ usuarios, perfiles }) => ({ usuarios, perfiles }))(datosDePrueba()))
+        s.usuarioId = null
+      })
     },
     /** Cambio directo de perfil, solo disponible con el modo de pruebas activo. */
     cambiarPerfilPrueba(usuarioId: string): Fallo {

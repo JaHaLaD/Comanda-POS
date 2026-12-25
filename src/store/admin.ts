@@ -26,7 +26,7 @@ const guardarEn = <T extends { id: string }>(lista: T[], x: T) => {
   else lista.push(x)
 }
 
-const CON_NUBE = 'Este equipo comparte sus datos con los demás: reemplazarlos aquí los borraría en todos. Desvincúlalo primero.'
+const COMPARTIDO = 'Este equipo comparte sus datos con los demás: se traen desde Configuración → Respaldos, en Comanda Servidor.'
 
 export const sliceAdmin = (set: Set, get: Get) => ({
   configurar: (c: Partial<Config>) =>
@@ -159,7 +159,7 @@ export const sliceAdmin = (set: Set, get: Get) => ({
 
   /** Con el equipo vinculado, las personas y sus permisos son los del servidor y no se tocan. */
   reiniciarDatos(): Fallo {
-    if (get().sinc.activa) return CON_NUBE
+    if (get().sinc.activa) return COMPARTIDO
     set((s) => {
       const { usuarios, perfiles } = s
       Object.assign(s, datosDePrueba())
@@ -167,7 +167,7 @@ export const sliceAdmin = (set: Set, get: Get) => ({
     })
   },
   importarDatos(json: string): Fallo {
-    if (get().sinc.activa) return CON_NUBE
+    if (get().sinc.activa) return COMPARTIDO
     try {
       const d = JSON.parse(json) as Partial<Datos>
       const base = datosDePrueba()

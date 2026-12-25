@@ -399,7 +399,7 @@ export interface MovimientoStock {
   usuarioId: string
 }
 
-/** Todo lo que se persiste. Cada arreglo corresponde a una futura tabla de Supabase. */
+/** Todo lo que se persiste. Cada arreglo es una tabla del servidor. */
 export interface Datos {
   config: Config
   perfiles: Perfil[]
