@@ -122,12 +122,14 @@ export const sliceCuentas = (set: Set, get: Get) => {
     },
 
     agregarProducto(
-      id: string, prod: Producto, o: { comensalId: string | null; cantidad?: number; mods?: ModSeleccionado[]; nota?: string },
+      id: string, prod: Producto, o: { comensalId?: string | null; para?: string | null | { comensalId: string; cantidad: number }[]; cantidad?: number; mods?: ModSeleccionado[]; nota?: string },
     ): Fallo {
       const s = get()
       const c = cuentaDe(s, id)
       if (!c) return 'La cuenta ya no existe.'
-      const cantidad = o.cantidad ?? 1
+      // Para varios: las mismas opciones, cada uno con las suyas en su cuenta. Se agregan todas o ninguna.
+      const partes = Array.isArray(o.para) ? o.para : [{ comensalId: o.para ?? o.comensalId ?? null, cantidad: o.cantidad ?? 1 }]
+      const cantidad = partes.reduce((a, x) => a + x.cantidad, 0)
       if (s.config.stockCero === 'bloquear') {
         const enPedido = borradores(c).filter((l) => l.productoId === prod.id).reduce((a, l) => a + l.cantidad, 0)
         const quedan = porciones(prod, s.insumos, s.config.bodega)
@@ -135,10 +137,12 @@ export const sliceCuentas = (set: Set, get: Get) => {
           return quedan <= 0 ? `«${prod.nombre}» está agotado.` : `Solo quedan ${quedan} de «${prod.nombre}».`
       }
       editar(id, (d, e) => {
-        const nueva = crearLinea(prod, { ...o, cantidad }, e.promociones, new Date())
-        const igual = d.lineas.find((l) => mismoPedido(l, nueva))
-        if (igual) igual.cantidad += cantidad
-        else d.lineas.push(nueva)
+        for (const x of partes) {
+          const nueva = crearLinea(prod, { mods: o.mods, nota: o.nota, ...x }, e.promociones, new Date())
+          const igual = d.lineas.find((l) => mismoPedido(l, nueva))
+          if (igual) igual.cantidad += x.cantidad
+          else d.lineas.push(nueva)
+        }
         aplicar2x1(d.lineas)
       })
     },

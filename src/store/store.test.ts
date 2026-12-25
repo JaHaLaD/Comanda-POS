@@ -71,6 +71,17 @@ describe('PIN y autorizaciones', () => {
 })
 
 describe('comandas', () => {
+  it('para varios: cada uno recibe los suyos, y si no alcanza el stock no se agrega ninguno', () => {
+    const id = abrir('m-1', 'Biggie', 'Carlos', 'Cata')
+    const [b, c, t] = cuenta(id).comensales.map((x) => x.id)
+    const corona = S().productos.find((p) => p.id === 'corona')!
+    expect(S().agregarProducto(id, corona, { para: b })).toBeUndefined()
+    expect(S().agregarProducto(id, corona, { para: [{ comensalId: b, cantidad: 1 }, { comensalId: c, cantidad: 2 }] })).toBeUndefined()
+    const ver = () => cuenta(id).lineas.map((l) => [l.comensalId, l.cantidad])
+    expect(ver()).toEqual([[b, 2], [c, 2]])
+    expect(S().agregarProducto(id, corona, { para: [{ comensalId: b, cantidad: 1 }, { comensalId: t, cantidad: 40 }] })).toMatch(/quedan/)
+    expect(ver()).toEqual([[b, 2], [c, 2]])
+  })
   it('un combo se divide entre estaciones y descuenta stock', () => {
     const id = abrir('m-3', 'Ana')
     const antes = [stock('whisky').central, stock('lata_coca').central]

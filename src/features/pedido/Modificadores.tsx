@@ -7,15 +7,16 @@ import { useStore } from '../../store'
 import { Boton, Contador, Modal } from '../../ui/kit'
 
 /** Recorre los pasos del producto en cascada y termina en la nota libre. */
-export function Modificadores({ producto, para, onListo, onCerrar }: {
-  producto: Producto; para?: string; onCerrar: () => void
+export function Modificadores({ producto, para, fijas, onListo, onCerrar }: {
+  /** Unidades ya repartidas entre varias personas. */
+  producto: Producto; para?: string; fijas?: number; onCerrar: () => void
   onListo: (o: { mods: ModSeleccionado[]; nota: string; cantidad: number }) => void
 }) {
   const promos = useStore((s) => s.promociones)
   const [sel, setSel] = useState<Record<string, string[]>>({})
   const [i, setI] = useState(0)
   const [nota, setNota] = useState('')
-  const [cantidad, setCantidad] = useState(1)
+  const [cantidad, setCantidad] = useState(fijas ?? 1)
 
   const visiblesCon = (s: Record<string, string[]>) => {
     const out: Paso[] = []
@@ -44,13 +45,13 @@ export function Modificadores({ producto, para, onListo, onCerrar }: {
 
   return (
     <Modal
-      titulo={producto.nombre} bajada={para && `Para ${para}`} onCerrar={onCerrar}
+      titulo={producto.nombre} bajada={para && <>Para <strong className="text-tinta">{para}</strong></>} onCerrar={onCerrar}
       pie={
         <div className="flex gap-3">
           {i > 0 && <Boton variante="borde" tam="lg" onClick={() => setI(i - 1)} aria-label="Paso anterior"><ArrowLeft /></Boton>}
           {paso
             ? <Boton tam="lg" className="flex-1" disabled={paso.obligatorio && !elegidas.length} onClick={() => setI(i + 1)}>{elegidas.length ? 'Continuar' : paso.obligatorio ? 'Elige una opción' : 'Sin cambios, seguir'}</Boton>
-            : <Boton tam="lg" className="flex-1" onClick={() => onListo({ mods, nota, cantidad })}>Agregar · <span className="cifra">{clp(unitario * cantidad)}</span></Boton>}
+            : <Boton tam="lg" className="flex-1" onClick={() => onListo({ mods, nota, cantidad })}>Agregar{fijas ? ` ${fijas}` : ''} · <span className="cifra">{clp(unitario * cantidad)}</span></Boton>}
         </div>
       }
     >
@@ -81,7 +82,7 @@ export function Modificadores({ producto, para, onListo, onCerrar }: {
             <span className="mb-1 block text-lg font-bold">Nota libre <span className="font-normal text-tinta2">(opcional)</span></span>
             <textarea rows={2} maxLength={140} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Ej. sin cebolla, alergia a los frutos secos" className="w-full rounded-xl border-2 border-linea bg-panel p-3" />
           </label>
-          <div className="flex items-center justify-between"><span className="text-lg font-bold">Cantidad</span><Contador etiqueta="Cantidad" valor={cantidad} onMenos={() => setCantidad(Math.max(1, cantidad - 1))} onMas={() => setCantidad(cantidad + 1)} /></div>
+          {fijas ? <p className="text-tinta2">Estas opciones valen para los {fijas}. Si alguien lo quiere distinto, agrégalo aparte.</p> : <div className="flex items-center justify-between"><span className="text-lg font-bold">Cantidad</span><Contador etiqueta="Cantidad" valor={cantidad} onMenos={() => setCantidad(Math.max(1, cantidad - 1))} onMas={() => setCantidad(cantidad + 1)} /></div>}
         </div>
       )}
     </Modal>

@@ -59,6 +59,7 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 - **Ver pedido.** Agrupa por estado (por enviar, listo, en preparación, entregado) o por persona. Lo entregado se pliega mientras hay algo nuevo (`features/pedido/Carrito.tsx`).
 - **Mover unidades.** Se elige cuántas pasan a otra persona, también si ya se enviaron. La comanda no cambia: las líneas separadas recuerdan su origen (`separadaDe`), y el servidor exige que unidades, precio, rebajas y stock sumen lo mismo que antes.
 - **Colores de comensales.** Se asignan al azar, sin repetir mientras alcancen los 12, y viajan con la cuenta (`domain/colores.ts`).
+- **Para quién es cada producto.** En una mesa con dos o más personas, tocar un producto pregunta «¿Para quién?»: una persona, para compartir o para varios (una línea por persona, todas o ninguna según el stock). Fijar a alguien arriba evita la pregunta hasta soltarlo o enviar.
 - **Efectivo.** Aplica la ley de redondeo a la decena.
 - **Jornada.** Lo cobrado antes de la hora de corte suma al día anterior.
 

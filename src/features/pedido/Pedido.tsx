@@ -10,12 +10,13 @@ import { clp, normalizar, plural } from '../../lib/formato'
 import { usePuede, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
 import { ir, useAhora } from '../../ui/hooks'
-import { estiloTono, Marcas, Puntos } from '../../ui/Tonos'
+import { Marcas } from '../../ui/Tonos'
 import { Boton, BotonIcono, Chip, Modal, Vacio } from '../../ui/kit'
 import { Comandas } from '../produccion/Comandas'
 import { imprimeAlEnviar } from '../produccion/impresion'
 import { Comensales } from './Comensales'
 import { Modificadores } from './Modificadores'
+import { BarraFijar, nombreDestino, ParaQuien, unidadesDe, type Destino } from './ParaQuien'
 import { VerPedido } from './VerPedido'
 
 const VOLVER = { mesa: 'mesas', mostrador: 'venta', delivery: 'pedidos', retiro: 'pedidos', habitacion: 'pedidos' }
@@ -24,11 +25,13 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
   const s = useStore()
   const puede = usePuede()
   const ahora = useAhora()
-  const [comensal, setComensal] = useState<string | null>(null)
+  /** Persona fijada (null: compartir). Sin fijar, cada producto pregunta para quién es. */
+  const [fijado, setFijado] = useState<string | null>()
+  const [preguntar, setPreguntar] = useState<Producto | null>(null)
   const [categoria, setCategoria] = useState('todas')
   const [texto, setTexto] = useState('')
   const [buscando, setBuscando] = useState(false)
-  const [armando, setArmando] = useState<Producto | null>(null)
+  const [armando, setArmando] = useState<{ producto: Producto; para: Destino } | null>(null)
   const [ver, setVer] = useState(false)
   const [gestionar, setGestionar] = useState(false)
   const [servir, setServir] = useState(false)
@@ -39,7 +42,7 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
   const titulo = destinoDe(cuenta, mesa && nombreGrupo(grupoDe(mesa, s.mesas)))
   const esMesa = cuenta.canal === 'mesa'
   const gente = activos(cuenta)
-  const elegido = gente.some((c) => c.id === comensal) ? comensal : null
+  const fijo = gente.length > 1 && (fijado === null || gente.some((c) => c.id === fijado)) ? fijado : undefined
   const nuevos = borradores(cuenta)
   const lineas = vigentes(cuenta)
   const listos = s.comandas.filter((k) => k.cuentaId === cuenta.id).flatMap((k) => k.items).filter((i) => i.estado === 'listo')
@@ -51,12 +54,19 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
   const grupos = s.categorias.map((c) => ({ c, ps: productos.filter((p) => p.categoriaId === c.id) })).filter((g) => g.ps.length)
 
   const tocar = (p: Producto) => {
-    if (p.pasos.length) return setArmando(p)
-    resultado(s.agregarProducto(cuenta.id, p, { comensalId: elegido }))
+    if (esMesa && gente.length > 1 && fijo === undefined) return setPreguntar(p)
+    // Con apertura directa nadie dijo cuántos son: queda para la mesa.
+    agregar(p, fijo ?? (gente.length === 1 && s.config.apertura !== 'directa' ? gente[0].id : null))
+  }
+  const agregar = (p: Producto, para: Destino) => {
+    setPreguntar(null)
+    if (p.pasos.length) setArmando({ producto: p, para })
+    else resultado(s.agregarProducto(cuenta.id, p, { para }))
   }
   const salir = () => ir(VOLVER[cuenta.canal])
   const alEnviar = () => {
     setVer(false)
+    setFijado(undefined)
     const ultima = useStore.getState().comandas.filter((k) => k.cuentaId === cuenta.id).at(-1)
     if (ultima && imprimeAlEnviar()) setPapel({ tickets: ticketsDe(ultima, s.estaciones, s.usuarios), enviada: true })
     else salir()
@@ -90,11 +100,10 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
           )}
         </div>
         {esMesa && (
-          <div className="sin-barra flex gap-2 overflow-x-auto px-3 pb-2 sm:px-4" role="group" aria-label="¿Para quién es?">
-            <Chip activo={!elegido} onClick={() => setComensal(null)}>Todos / Compartido {gente.length > 1 && <Puntos cuenta={cuenta} ids={gente.map((c) => c.id)} />}</Chip>
-            {gente.map((c) => <Chip key={c.id} className="tono" style={estiloTono(cuenta, c.id)} activo={elegido === c.id} onClick={() => setComensal(c.id)}>{c.nombre}</Chip>)}
-            <Chip onClick={() => setGestionar(true)} aria-label="Sumar o retirar comensales"><UserPlus size={19} /></Chip>
-          </div>
+          <BarraFijar cuenta={cuenta} fijo={fijo} onFijar={setFijado}>
+            {gente.length > 1 && <Chip activo={fijo === null} onClick={() => setFijado(fijo === null ? undefined : null)}>Compartir</Chip>}
+            <Chip onClick={() => setGestionar(true)} aria-label="Sumar o retirar comensales"><UserPlus size={19} />{gente.length < 2 && ' Sumar comensal'}</Chip>
+          </BarraFijar>
         )}
         <div className="sin-barra flex gap-1 overflow-x-auto border-t border-linea px-3 sm:px-4" role="group" aria-label="Categorías">
           {[{ id: 'todas', nombre: 'Toda la carta' }, ...s.categorias].map((c) => (
@@ -174,10 +183,11 @@ export function Pedido({ cuenta }: { cuenta: Cuenta }) {
 
       {armando && (
         <Modificadores
-          producto={armando} para={esMesa ? (gente.find((c) => c.id === elegido)?.nombre ?? 'Compartido') : undefined} onCerrar={() => setArmando(null)}
-          onListo={(o) => { if (resultado(s.agregarProducto(cuenta.id, armando, { ...o, comensalId: elegido }))) setArmando(null) }}
+          producto={armando.producto} para={esMesa ? nombreDestino(cuenta, armando.para) : undefined} fijas={Array.isArray(armando.para) ? unidadesDe(armando.para) : undefined} onCerrar={() => setArmando(null)}
+          onListo={(o) => { if (resultado(s.agregarProducto(cuenta.id, armando.producto, { ...o, para: armando.para }))) setArmando(null) }}
         />
       )}
+      {preguntar && <ParaQuien cuenta={cuenta} producto={preguntar} onElegir={(d) => agregar(preguntar, d)} onCerrar={() => setPreguntar(null)} />}
       {ver && <VerPedido cuenta={cuenta} titulo={titulo} onCerrar={() => setVer(false)} onEnviado={alEnviar} onComandas={verComandas} />}
       {papel && <Comandas tickets={papel.tickets} titulo={titulo} auto={papel.enviada} onCerrar={() => { setPapel(null); if (papel.enviada) salir() }} />}
       {gestionar && <Comensales cuenta={cuenta} onCerrar={() => setGestionar(false)} />}
