@@ -1,4 +1,5 @@
 import { appendFileSync, mkdirSync, renameSync, statSync } from 'node:fs'
+import { createServer as crearTcp } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -63,6 +64,8 @@ const abrir = (s: typeof servidor.http, p: number) => new Promise<void>((ok) => 
   s.listen(p, donde, ok)
 })
 await Promise.all([abrir(servidor.http, puerto), abrir(servidor.https, cifrado)])
+// Windows busca «localhost» primero por IPv6: sin esto, cada conexión del propio PC tarda 2 segundos.
+crearTcp((s) => servidor.http.emit('connection', s)).on('error', () => { /* PC sin IPv6 */ }).listen(puerto, '::1').unref()
 console.log(`Comanda Servidor está funcionando.\nEn este PC: http://localhost:${puerto}`)
 for (const d of direcciones(servidor.http, servidor.https)) console.log(`En la red del local: ${d.app}  (primera vez: ${d.instalar})`)
 console.log(`Huella del certificado: ${certificados.huella}\nDatos en: ${datos}`)

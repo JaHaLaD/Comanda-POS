@@ -33,6 +33,8 @@ New-Item -ItemType Directory D:\ComandaRespaldos -Force | Out-Null
 $Instalador = (Resolve-Path $Instalador).Path
 Correr $Instalador '/S'
 Ok $true "servidor funcionando a los $(Responde 30) s"
+$ms = (Measure-Command { foreach ($i in 1..3) { Invoke-RestMethod http://localhost:7080/api/estado | Out-Null } }).TotalMilliseconds
+Ok ($ms -lt 1500) "responde rápido en localhost ($([int]$ms) ms en 3 veces)"
 $p = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object ExecutablePath -eq "$Programa\node.exe"
 $sid = (Invoke-CimMethod $p -MethodName GetOwnerSid).Sid
 Ok ($sid -eq 'S-1-5-19') "corre sin privilegios ($sid)"
