@@ -76,6 +76,7 @@ Las acciones sensibles piden una autorización de un solo uso (`pedirAutorizacio
 ### Datos compartidos
 
 - **Movimientos.** Toda acción pasa por `set` en `src/store/index.ts`, que anota qué cambió (`src/domain/movimientos.ts`) en la misma escritura que los datos. `src/nube/sincronizar.ts` los envía en orden; el servidor reconoce cada uno por su id y no lo aplica dos veces. El stock viaja como sumas y restas.
+- **En vivo.** Cada equipo escucha por Supabase Realtime la tabla `pulso`, una sola fila que cambia cuando hay novedades, y las pide al momento. Sin esa señal revisa cada 20 s; con ella, cada 60 s como seguro.
 - **Misma regla en dos lugares.** `aplicarEn` (TypeScript) y `privado.aplicar_en` (SQL) deben cambiar juntas.
 - **Choques.** Se conservan ambos pagos y Caja avisa; dos cuentas en una mesa se muestran y se pueden juntar; un pedido tardío reabre la cuenta; enviar o anular dos veces lo mismo vale una. Lo rechazado queda a la vista en Configuración → Nube.
 - **Operación 100% Local.** Es de cada equipo: anota todo sin enviar ni recibir, y al apagarla lo envía. El PIN se sigue validando en el servidor si hay internet.

@@ -1,8 +1,9 @@
 import {
-  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, Package, Printer, Receipt, RotateCcw, Store, Trash2, Upload, Waypoints, type LucideIcon,
+  ArrowLeft, ChefHat, ChevronRight, Cloud, DatabaseBackup, Download, LayoutGrid, MessageSquareText, Package, Printer, Receipt, RotateCcw, Store, Trash2, Upload, Waypoints, type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
+import { frasesDe } from '../../domain/notas'
 import type { Canal, Config, TipoLocal } from '../../domain/types'
 import { soloDatos, useStore } from '../../store'
 import { confirmar, resultado } from '../../ui/avisos'
@@ -29,7 +30,7 @@ const CANALES: { id: Canal; nombre: string; detalle: string }[] = [
 
 const CORTO: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación' }
 
-type Seccion = 'establecimiento' | 'canales' | 'estaciones' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'impresion' | 'respaldo'
+type Seccion = 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'impresion' | 'respaldo'
 const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono: LucideIcon }[] }[] = [
   { nombre: 'Mi local', secciones: [
     { id: 'establecimiento', nombre: 'Establecimiento', Icono: Store },
@@ -38,6 +39,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
   { nombre: 'Operación', secciones: [
     { id: 'mesas', nombre: 'Mesas y reservas', Icono: LayoutGrid },
     { id: 'estaciones', nombre: 'Estaciones de producción', Icono: ChefHat },
+    { id: 'notas', nombre: 'Notas a estación', Icono: MessageSquareText },
     { id: 'stock', nombre: 'Bodega y stock', Icono: Package },
     { id: 'cobro', nombre: 'Propinas, comprobantes y jornada', Icono: Receipt },
   ] },
@@ -102,6 +104,7 @@ export function Configuracion() {
         </form>
       </Panel>
     ),
+    notas: <Frases />,
     mesas: (
       <Panel titulo="Mesas y reservas">
         <div className="space-y-5">
@@ -176,6 +179,7 @@ export function Configuracion() {
     establecimiento: `${c.nombreLocal} · ${tipo.nombre}`,
     canales: CANALES.filter((k) => c.canales[k.id]).map((k) => CORTO[k.id]).join(', ') || 'Ninguno activo',
     estaciones: s.estaciones.map((e) => e.nombre).join(', '),
+    notas: frasesDe(c).join(', ') || 'Solo texto libre',
     mesas: `${c.apertura === 'directa' ? 'Apertura directa' : 'Con comensales'} · alerta ${c.minutosAlerta} min`,
     stock: `${c.bodega === 'unica' ? 'Bodega única' : 'Bodega por estación'} · ${c.stockCero === 'bloquear' ? 'bloquea sin stock' : 'solo advierte'}`,
     cobro: `Propina ${c.propinaPct}% · corte ${c.horaCorte}`,
@@ -217,6 +221,47 @@ export function Configuracion() {
       </div>
       {borrar && <EliminarEstacion id={borrar} onCerrar={() => setBorrar(null)} />}
     </div>
+  )
+}
+
+const MAX_FRASE = 40
+function Frases() {
+  const { config, configurar } = useStore()
+  const frases = frasesDe(config)
+  const [nueva, setNueva] = useState('')
+  const guardar = (lista: string[], exito: string) => resultado(void configurar({ frasesEstacion: lista }), exito)
+  /** El punto medio separa las frases dentro de una nota. */
+  const limpiar = (x: string) => x.replace(/·/g, ' ').replace(/\s+/g, ' ').trim()
+  const repetida = (x: string, menos = -1) => frases.some((f, i) => i !== menos && f.toLowerCase() === x.toLowerCase())
+  const cambiar = (i: number, el: HTMLInputElement) => {
+    const x = limpiar(el.value)
+    if (x === frases[i]) { el.value = x; return }
+    if (!x || repetida(x, i)) { resultado(x ? 'Esa frase ya está en la lista.' : 'La frase no puede quedar vacía. Para quitarla, usa el basurero.'); el.value = frases[i]; return }
+    guardar(frases.map((f, n) => (n === i ? x : f)), 'Frase actualizada')
+  }
+  const agregar = () => {
+    const x = limpiar(nueva)
+    if (!x) return resultado('Escribe una frase.')
+    if (repetida(x)) return resultado('Esa frase ya está en la lista.')
+    guardar([...frases, x], 'Frase agregada')
+    setNueva('')
+  }
+  return (
+    <Panel titulo="Notas a estación" bajada="Frases listas que se eligen con un toque en «Nota a Estación / Tiempos», antes de enviar un pedido.">
+      <ul className="space-y-2">
+        {frases.map((f, i) => (
+          <li key={f} className="flex items-center gap-2">
+            <input aria-label={`Frase ${i + 1}`} defaultValue={f} maxLength={MAX_FRASE} onBlur={(e) => cambiar(i, e.target)} className="min-h-12 min-w-0 flex-1 rounded-xl border-2 border-linea bg-panel px-3 font-semibold" />
+            <Boton variante="peligro" aria-label={`Quitar ${f}`} onClick={() => guardar(frases.filter((x) => x !== f), 'Frase quitada')}><Trash2 size={19} /></Boton>
+          </li>
+        ))}
+      </ul>
+      {!frases.length && <p className="text-tinta2">Sin frases, solo se podrá escribir texto libre.</p>}
+      <form className="mt-3 flex items-end gap-2 border-t border-linea pt-3" onSubmit={(e) => { e.preventDefault(); agregar() }}>
+        <Campo etiqueta="Nueva frase" className="flex-1" value={nueva} maxLength={MAX_FRASE} placeholder="Ej. Servir al final" onChange={(e) => setNueva(e.target.value)} />
+        <Boton type="submit">Agregar</Boton>
+      </form>
+    </Panel>
   )
 }
 

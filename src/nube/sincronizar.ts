@@ -1,3 +1,4 @@
+import type { RealtimeChannel } from '@supabase/supabase-js'
 import { create } from 'zustand'
 import { describir, type Fila, type Movimiento } from '../domain/movimientos'
 import { useStore } from '../store'
@@ -10,6 +11,8 @@ import { refrescarEquipo } from './equipo'
 /** Envía lo pendiente en orden y trae lo de los demás. Repetir un envío no duplica nada: el servidor reconoce cada movimiento. */
 
 const CADA_MS = 20_000
+/** Con el aviso en vivo funcionando, la revisión periódica es solo un seguro. */
+const CADA_VIVO_MS = 60_000
 const MAX_MOVIMIENTOS = 100
 const MAX_LETRAS = 200_000
 /** Con más tiempo que esto sin conectarse se descarga todo de nuevo: el servidor ya no reenvía lo cerrado hace días. */
@@ -31,6 +34,42 @@ const activa = () => vinculado() && S().sinc.activa && !S().sinc.soloLocal
 let espera: ReturnType<typeof setTimeout> | undefined
 let trabajando = false
 let otraVez = false
+
+/** Último cambio que anunció el servidor. */
+let revAvisada = 0
+let canal: RealtimeChannel | undefined
+let vivo = false
+
+/** Escucha la señal del servidor: avisa que hay novedades y se piden al momento, en vez de esperar la próxima revisión. */
+async function escuchar(): Promise<void> {
+  dejarDeEscuchar()
+  try {
+    const c = await nube()
+    if (!activa() || canal) return
+    await c.realtime.setAuth()
+    if (!activa() || canal) return
+    const mio = canal = c.channel(`pulso-${Date.now()}`)
+    mio
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'pulso' }, ({ new: n }) => {
+        revAvisada = Math.max(revAvisada, Number(n.rev) || 0)
+        // Lo que este equipo acaba de enviar también vuelve anunciado: eso ya lo tiene.
+        if (!trabajando && revAvisada > S().sinc.cursor) programar(0)
+      })
+      .subscribe((estado) => {
+        if (canal !== mio) return
+        vivo = estado === 'SUBSCRIBED'
+        // Mientras no escuchaba pudo pasar algo.
+        if (vivo) programar(0)
+      })
+  } catch { /* sin red: se reintenta en la próxima revisión */ }
+}
+function dejarDeEscuchar(): void {
+  const c = canal
+  canal = undefined
+  vivo = false
+  revAvisada = 0
+  if (c) void nube().then((n) => n.removeChannel(c)).catch(() => {})
+}
 
 async function vuelta(): Promise<void> {
   const { ultima, cursor } = S().sinc
@@ -66,28 +105,35 @@ export async function sincronizarAhora(): Promise<void> {
     else await vuelta()
   } finally {
     trabajando = false
-    if (otraVez) { otraVez = false; programar() }
+    if (otraVez || revAvisada > S().sinc.cursor) { otraVez = false; programar() }
   }
 }
-function programar(ms = 300): void {
+function programar(ms = 120): void {
   clearTimeout(espera)
   espera = setTimeout(() => void sincronizarAhora(), ms)
 }
 
 export function vigilar(): () => void {
-  const ya = () => programar(0)
+  const ya = () => { programar(0); if (activa() && !vivo) void escuchar() }
+  const revisar = () => {
+    if (document.visibilityState !== 'visible' || !activa()) return
+    if (!vivo || Date.now() - (S().sinc.ultima ?? 0) >= CADA_VIVO_MS) ya()
+  }
   const visible = () => { if (document.visibilityState === 'visible') ya() }
   const cortada = () => useConexion.setState({ red: false })
   const dejar = useStore.subscribe((s, p) => {
+    const [antes, ahora] = [p, s].map((x) => x.sinc.activa && !x.sinc.soloLocal)
+    if (ahora !== antes) { if (ahora) void escuchar(); else dejarDeEscuchar() }
     if (s.sinc.activa && !s.sinc.soloLocal && (s.sinc.cola.length > p.sinc.cola.length || !p.sinc.activa || p.sinc.soloLocal)) programar()
   })
   window.addEventListener('online', ya)
   window.addEventListener('offline', cortada)
   document.addEventListener('visibilitychange', visible)
-  const t = setInterval(visible, CADA_MS)
+  const t = setInterval(revisar, CADA_MS)
   ya()
   return () => {
     dejar()
+    dejarDeEscuchar()
     clearInterval(t)
     window.removeEventListener('online', ya)
     window.removeEventListener('offline', cortada)

@@ -1,7 +1,8 @@
-import { ArrowRightLeft, Ban, MessageSquareText, Pencil, Send, TicketCheck } from 'lucide-react'
+import { ArrowRightLeft, Ban, ChevronRight, MessageSquareText, Pencil, Send, TicketCheck } from 'lucide-react'
 import { useState } from 'react'
 import { borradores, brutoLinea, sumar, totalLinea, unidades, vigentes } from '../../domain/cuenta'
-import type { Cuenta, EstadoItem, Linea } from '../../domain/types'
+import { alternarFrase, frasesDe, MAX_NOTA, tieneFrase } from '../../domain/notas'
+import type { Cuenta, EstadoItem, Estacion, Linea } from '../../domain/types'
 import { clp, plural } from '../../lib/formato'
 import { usePuede, useStore } from '../../store'
 import { pedirAutorizacion } from '../../ui/autorizacion'
@@ -11,7 +12,6 @@ import { Boton, Chip, Contador, Modal } from '../../ui/kit'
 
 const NOMBRE_ESTADO: Record<EstadoItem, string> = { pendiente: 'En cola', preparando: 'Preparando', listo: 'Listo', entregado: 'Entregado', anulado: 'Anulado' }
 const ORDEN: EstadoItem[] = ['pendiente', 'preparando', 'listo', 'entregado']
-const FRASES = ['Primero las entradas', 'Salir todo junto', 'Esperar aviso', 'Urgente', 'Para llevar']
 
 export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
   cuenta: Cuenta; titulo: string; onCerrar: () => void; onEnviado: () => void; onComandas: () => void
@@ -20,7 +20,7 @@ export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
   const puede = usePuede()
   const [accion, setAccion] = useState<{ tipo: 'nota' | 'mover' | 'anular'; linea: Linea } | null>(null)
   const notas = cuenta.notasEstacion ?? {}
-  const [verNotas, setVerNotas] = useState(Object.values(notas).some(Boolean))
+  const [verNotas, setVerNotas] = useState(false)
   const lineas = vigentes(cuenta)
   const nuevos = borradores(cuenta)
   const mostrador = cuenta.canal === 'mostrador'
@@ -29,6 +29,8 @@ export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
   const grupos = [{ id: null as string | null, nombre: cuenta.canal === 'mesa' ? 'Todos / Compartido' : 'Productos' }, ...cuenta.comensales]
     .map((c) => ({ ...c, ls: lineas.filter((l) => l.comensalId === c.id) })).filter((g) => g.ls.length)
   const estaciones = new Set(nuevos.flatMap((l) => s.productos.find((p) => p.id === l.productoId)?.componentes.map((c) => c.estacionId) ?? []))
+  const conPedido = s.estaciones.filter((e) => estaciones.has(e.id))
+  const conNota = conPedido.filter((e) => notas[e.id]?.trim())
   const estadoDe = (l: Linea) => {
     const e = s.comandas.flatMap((k) => k.items).filter((i) => i.lineaId === l.id).map((i) => ORDEN.indexOf(i.estado))
     return e.length ? NOMBRE_ESTADO[ORDEN[Math.max(0, Math.min(...e))]] : 'Enviado'
@@ -96,28 +98,19 @@ export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
 
         {nuevos.length > 0 && (
           <section>
-            <Boton variante="borde" className="w-full" aria-expanded={verNotas} onClick={() => setVerNotas(!verNotas)}><MessageSquareText size={20} /> Nota a Estación / Tiempos</Boton>
-            {verNotas && (
-              <div className="mt-3 space-y-3">
-                <p className="text-sm text-tinta2">Solo puedes escribir a las estaciones que tienen productos en este pedido.</p>
-                {s.estaciones.map((e) => {
-                  const activa = estaciones.has(e.id)
-                  return (
-                    <div key={e.id} className={activa ? '' : 'opacity-45'}>
-                      <label className="block">
-                        <span className="mb-1 block text-sm font-semibold">{e.nombre}{!activa && ' (sin productos)'}</span>
-                        <input disabled={!activa} value={activa ? (notas[e.id] ?? '') : ''} maxLength={120} onChange={(ev) => s.notaEstacion(cuenta.id, e.id, ev.target.value)} placeholder={activa ? 'Escribe o elige una frase' : ''} className="min-h-12 w-full rounded-xl border-2 border-linea bg-panel px-3" />
-                      </label>
-                      {activa && <div className="sin-barra mt-2 flex gap-2 overflow-x-auto">{FRASES.map((f) => <Chip key={f} className="text-sm" activo={notas[e.id] === f} onClick={() => s.notaEstacion(cuenta.id, e.id, notas[e.id] === f ? '' : f)}>{f}</Chip>)}</div>}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+            <Boton variante="borde" className="h-auto w-full py-2" onClick={() => setVerNotas(true)}>
+              <MessageSquareText size={20} className="shrink-0" />
+              <span className="min-w-0 flex-1 text-left">
+                <span className="block">Nota a Estación / Tiempos</span>
+                {conNota.map((e) => <span key={e.id} className="block text-sm font-normal break-words text-tinta2">{e.nombre}: {notas[e.id]}</span>)}
+              </span>
+              <ChevronRight size={20} className="shrink-0" />
+            </Boton>
           </section>
         )}
       </div>
 
+      {verNotas && nuevos.length > 0 && <NotasEstacion cuenta={cuenta} estaciones={conPedido} onCerrar={() => setVerNotas(false)} />}
       {accion?.tipo === 'nota' && <NotaLinea linea={accion.linea} onCerrar={() => setAccion(null)} onGuardar={(n) => { s.notaLinea(cuenta.id, accion.linea.id, n); setAccion(null) }} />}
       {accion?.tipo === 'mover' && (
         <Modal titulo={`¿Para quién es ${accion.linea.nombre}?`} onCerrar={() => setAccion(null)} ancho="max-w-md">
@@ -129,6 +122,38 @@ export function VerPedido({ cuenta, titulo, onCerrar, onEnviado, onComandas }: {
         </Modal>
       )}
       {accion?.tipo === 'anular' && <Anular cuenta={cuenta} linea={accion.linea} titulo={titulo} onCerrar={() => setAccion(null)} />}
+    </Modal>
+  )
+}
+
+/** Solo las estaciones que recibirán algo de este envío: frases listas primero, texto libre después. */
+function NotasEstacion({ cuenta, estaciones, onCerrar }: { cuenta: Cuenta; estaciones: Estacion[]; onCerrar: () => void }) {
+  const s = useStore()
+  const frases = frasesDe(s.config)
+  const queVa = (id: string) => borradores(cuenta).flatMap((l) =>
+    s.productos.find((p) => p.id === l.productoId)?.componentes.some((k) => k.estacionId === id) ? [`${l.cantidad} ${l.nombre}`] : []).join(', ')
+  return (
+    <Modal hoja titulo="Nota a Estación / Tiempos" bajada="Llega con la próxima comanda." onCerrar={onCerrar} pie={<Boton className="w-full" onClick={onCerrar}>Listo</Boton>}>
+      <div className="space-y-6">
+        {estaciones.map((e) => {
+          const nota = cuenta.notasEstacion?.[e.id] ?? ''
+          return (
+            <section key={e.id} aria-label={e.nombre}>
+              <h3 className="text-lg">{e.nombre}</h3>
+              <p className="mb-2 text-sm break-words text-tinta2">{queVa(e.id)}</p>
+              {frases.length > 0 && (
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {frases.map((f) => <Chip key={f} className="text-sm" activo={tieneFrase(nota, f)} onClick={() => s.notaEstacion(cuenta.id, e.id, alternarFrase(nota, f))}>{f}</Chip>)}
+                </div>
+              )}
+              <input
+                aria-label={`Nota para ${e.nombre}`} value={nota} maxLength={MAX_NOTA} placeholder="O escribe otra nota"
+                onChange={(ev) => s.notaEstacion(cuenta.id, e.id, ev.target.value)} className="min-h-12 w-full rounded-xl border-2 border-linea bg-panel px-3"
+              />
+            </section>
+          )
+        })}
+      </div>
     </Modal>
   )
 }

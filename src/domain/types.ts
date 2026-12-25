@@ -19,6 +19,8 @@ export interface Config {
   reservaAntelacionMin: number
   reservaToleranciaMin: number
   propinaPct: number
+  /** Frases listas para las notas a estación. Sin definir, se usan las de fábrica (domain/notas.ts). */
+  frasesEstacion?: string[]
   /** Permite cambiar de perfil desde el encabezado sin PIN. */
   modoPruebas: boolean
 }
