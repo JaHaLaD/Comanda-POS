@@ -1,11 +1,14 @@
 import { pagado } from '../domain/cuenta'
-import { abierta } from '../domain/mesas'
+import { abierta, lugarLibre } from '../domain/mesas'
+import type { Plan } from '../domain/planilla'
+import { conPlantilla, type IdPlantilla } from '../domain/plantillas'
 import { CENTRAL, migrarBodegas } from '../domain/stock'
 import type { Tiempos } from '../domain/tiempos'
 import type { Categoria, Config, Datos, Insumo, Producto, Promocion } from '../domain/types'
+import { normalizar } from '../lib/formato'
 import { uid } from '../lib/id'
 import { vinculado } from './almacen'
-import { ahoraIso, autorizacionValida, cajaAbierta, usarAutorizacion, type Fallo, type Get, type Set } from './base'
+import { ahoraIso, autorizacionValida, cajaAbierta, moverStock, usarAutorizacion, type Fallo, type Get, type Set } from './base'
 import { datosDePrueba } from './seed'
 
 /** Efectivo que debería haber en el cajón. */
@@ -123,6 +126,56 @@ export const sliceAdmin = (set: Set, get: Get) => ({
     )
     if (usado) return `Se usa en la receta de «${usado.nombre}».`
     set((s) => void (s.insumos = s.insumos.filter((i) => i.id !== id)))
+  },
+
+  /** Aplica lo ya revisado en domain/planilla.ts. Lo que no venía en el archivo queda igual. */
+  importarPlanilla(plan: Plan): Fallo {
+    if (plan.mesas.length && !get().edicionPlano) return 'Primero autoriza la edición del plano.'
+    set((s) => {
+      const conNombre = (l: { id: string; nombre: string }[], nombre: string) => {
+        const igual = l.find((x) => normalizar(x.nombre) === normalizar(nombre))
+        if (igual) return igual.id
+        const id = uid()
+        l.push({ id, nombre })
+        return id
+      }
+      for (const { id, categoria, estacionId, ...c } of plan.productos) {
+        const definidos = Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined))
+        const p = s.productos.find((x) => x.id === id)
+        const categoriaId = categoria && conNombre(s.categorias, categoria)
+        if (p) {
+          Object.assign(p, definidos, categoriaId && { categoriaId })
+          if (estacionId && p.componentes.length === 1) p.componentes[0].estacionId = estacionId
+        } else if (!id) s.productos.push({ id: uid(), activo: true, precio: 0, pasos: [], ...definidos, nombre: c.nombre, categoriaId: categoriaId!, componentes: [{ id: uid(), nombre: c.nombre, estacionId: estacionId!, receta: [] }] })
+      }
+      for (const { id, stock, ...c } of plan.insumos) {
+        const definidos = Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined))
+        let i = s.insumos.find((x) => x.id === id)
+        if (i) Object.assign(i, definidos)
+        else if (!id) {
+          s.insumos.push({ id: uid(), unidad: 'un', costo: 0, minimo: 0, ...definidos, nombre: c.nombre, stock: { [CENTRAL]: 0 } })
+          i = s.insumos[s.insumos.length - 1]
+        }
+        if (i && stock !== undefined) moverStock(s, i.id, CENTRAL, stock - (i.stock[CENTRAL] ?? 0), 'Planilla de Excel')
+      }
+      for (const { id, zona, ...c } of plan.mesas) {
+        const definidos = Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined))
+        const m = s.mesas.find((x) => x.id === id)
+        const zonaId = zona ? conNombre(s.zonas, zona) : undefined
+        if (m) {
+          if (zonaId && zonaId !== m.zonaId) Object.assign(m, { zonaId, ...lugarLibre(s.mesas.filter((x) => x.zonaId === zonaId)) })
+          Object.assign(m, definidos)
+        } else if (!id) {
+          const z = zonaId ?? s.zonas[0].id
+          s.mesas.push({ id: uid(), capacidad: 4, mesas: 1, forma: 'cuadrada', ...definidos, nombre: c.nombre, zonaId: z, ...lugarLibre(s.mesas.filter((x) => x.zonaId === z)) })
+        }
+      }
+    })
+  },
+  /** Solo en un equipo suelto: con servidor, la carta se cambia allá con una copia previa. */
+  usarPlantilla(id: IdPlantilla): Fallo {
+    if (get().sinc.activa) return COMPARTIDO
+    set((s) => void Object.assign(s, conPlantilla(s, id)))
   },
 
   abrirCaja(inicial: number): Fallo {

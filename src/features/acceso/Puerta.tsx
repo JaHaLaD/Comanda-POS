@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { adminInicial, aprobarEquipo, crearEnServidor, restaurarRespaldo, revisarPuerta, usarEsteServidor, usePuerta } from '../../nube/local'
+import type { IdPlantilla } from '../../domain/plantillas'
 import { plural } from '../../lib/formato'
 import { useStore } from '../../store'
 import { useTema } from '../../ui/hooks'
 import { Boton, Campo } from '../../ui/kit'
+import { ElegirPlantilla } from '../admin/Plantillas'
 
 /** Lo primero que ve un equipo que el servidor del local no conoce. No muestra nada del local. */
 export function Puerta() {
@@ -121,20 +123,23 @@ function Codigo({ anulado }: { anulado?: boolean }) {
 
 function Crear() {
   const [f, setF] = useState(() => ({ nombre: adminInicial().nombre, pin: '', repetido: '' }))
+  const [plantilla, setPlantilla] = useState<IdPlantilla>('ejemplo')
   const [recuperar, setRecuperar] = useState(false)
   const solo6 = (v: string) => v.replace(/\D/g, '')
   if (recuperar) return <Recuperar volver={() => setRecuperar(false)} />
   return (
     <>
       <h1 className="mb-2 text-xl">Crear el local</h1>
-      <p className="mb-5 text-tinta2">Es la primera vez. Se guarda la carta y las mesas de ejemplo, que luego puedes cambiar. Tú quedas como administrador.</p>
+      <p className="mb-5 text-tinta2">Es la primera vez. Tú quedas como administrador.</p>
       <Formulario
         accion="Crear local"
-        enviar={async () => (!f.nombre.trim() ? 'Escribe tu nombre.' : f.pin.length !== 6 ? 'El PIN debe tener exactamente 6 dígitos.' : f.pin !== f.repetido ? 'Los dos PIN no coinciden.' : crearEnServidor(f.nombre, f.pin))}
+        enviar={async () => (!f.nombre.trim() ? 'Escribe tu nombre.' : f.pin.length !== 6 ? 'El PIN debe tener exactamente 6 dígitos.' : f.pin !== f.repetido ? 'Los dos PIN no coinciden.' : crearEnServidor(f.nombre, f.pin, plantilla))}
       >
         <Campo etiqueta="Tu nombre" value={f.nombre} maxLength={60} autoComplete="off" onChange={(e) => setF({ ...f, nombre: e.target.value })} />
         <Campo etiqueta="Tu PIN de 6 dígitos" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={f.pin} onChange={(e) => setF({ ...f, pin: solo6(e.target.value) })} />
         <Campo etiqueta="Repite el PIN" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={f.repetido} onChange={(e) => setF({ ...f, repetido: solo6(e.target.value) })} />
+        <ElegirPlantilla titulo="¿Con qué carta partes?" valor={plantilla} onCambio={setPlantilla} />
+        <p className="text-sm text-tinta2">¿Tienes tu carta en Excel? Elige «Local vacío» y cárgala después en Configuración → Cargar carta y datos.</p>
       </Formulario>
       <Boton variante="suave" className="mt-3 w-full" onClick={() => setRecuperar(true)}>Tengo un respaldo</Boton>
     </>

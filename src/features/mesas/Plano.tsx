@@ -1,6 +1,6 @@
 import { Check, Link2, Lock, Pencil, Plus, Split, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { abierta, grupoDe } from '../../domain/mesas'
+import { abierta, grupoDe, lugarLibre, medidas } from '../../domain/mesas'
 import type { Mesa, Zona } from '../../domain/types'
 import { clp, duracion, hora } from '../../lib/formato'
 import { useStore } from '../../store'
@@ -8,16 +8,6 @@ import { pedirAutorizacion } from '../../ui/autorizacion'
 import { confirmar, resultado } from '../../ui/avisos'
 import { Boton, Campo, Contador, Lista, Modal, Segmentos } from '../../ui/kit'
 import { ESTILO_ESTADO, type MesaViva } from './useSalon'
-
-const medidas = (m: Mesa) => ({ w: m.forma === 'barra' ? 15 : m.capacidad >= 6 ? 20 : 17, h: 23 })
-
-/** Primer hueco del plano donde cabe una mesa sin tapar otra. */
-function lugarLibre(mesas: Mesa[]): { x: number; y: number } {
-  for (let y = 4; y <= 76; y += 4)
-    for (let x = 2; x <= 82; x += 4)
-      if (mesas.every((m) => x + 18 <= m.x || m.x + medidas(m).w + 1 <= x || y + 24 <= m.y || m.y + 24 <= y)) return { x, y }
-  return { x: 40, y: 38 }
-}
 
 export function Plano({ zona, salon, onTocar }: { zona: Zona; salon: MesaViva[]; onTocar: (m: MesaViva) => void }) {
   const s = useStore()

@@ -90,6 +90,8 @@ npm run servidor -- --datos C:\Comanda   # agrega --solo-este-pc para no atender
 - **Sin acceso.** «Código de emergencia», en el menú Inicio, crea un código si ningún equipo puede entrar.
 - **Modo práctica.** `servidor/practica.ts` copia el local a `practica.db`, con otra identidad, y todos los equipos trabajan ahí hasta terminarla (24 h como máximo). Cada envío lleva `p_local`: si no es el del momento, el servidor responde 409 y el equipo guarda lo suyo. Así nada real entra en la práctica ni al revés.
 - **Empezar de cero.** Borra ventas y conserva lo demás. Cambia la identidad del local, para que ningún equipo reenvíe lo borrado.
+- **Con qué carta parte un local.** `domain/plantillas` ofrece local vacío, carta de ejemplo y Vía Veneto Shopería (extraída de su carta digital pública). Se elige al crear el local o después en Configuración → Cargar carta y datos, que reemplaza todo con una copia previa.
+- **Planilla de Excel.** En el mismo lugar se descarga la carta, el inventario y las mesas, y se vuelven a cargar editadas. `domain/planilla.ts` compara por nombre, muestra qué cambia y qué filas tienen errores, y nunca borra. `lib/xlsx.ts` lee y escribe el archivo dentro del equipo.
 - **Traspaso.** Configuración → Respaldos → «Traer datos de la versión anterior» carga el archivo de «Descargar respaldo» (`domain/traspaso.ts`, `traspasar` en `servidor/nucleo.ts`). Guarda antes una copia cifrada, avisa si hay cuentas abiertas y no toca los PIN: si el número de una persona ya es de otra con PIN, recibe uno nuevo y sus ventas la siguen.
 
 ### Datos compartidos

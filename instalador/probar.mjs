@@ -13,7 +13,9 @@ const pedir = async (f, datos) => {
   if (c) m.cookie = c.split(';')[0]
   return r.json()
 }
-const entrar = async () => (await pedir('iniciar_turno', { p_usuario: '#01', p_pin: '739182' })).token
+/** Cada envío dice a qué local pertenece. */
+const deEste = async (datos) => ({ p_local: (await pedir('estado')).local, ...datos })
+const entrar = async () => (await pedir('iniciar_turno', await deEste({ p_usuario: '#01', p_pin: '739182' }))).token
 
 if (fase === 'crear') {
   ok((await pedir('estado')).primero, 'recién instalado, el propio PC entra sin código')
@@ -25,7 +27,7 @@ if (fase === 'crear') {
   ok(!(await pedir('estado')).primero, 'nadie más entra sin código')
   const token = await entrar()
   ok(token, 'valida el PIN')
-  const { codigo } = await pedir('equipos_codigo', { p_token: token })
+  const { codigo } = await pedir('equipos_codigo', await deEste({ p_token: token }))
   const ip = Object.values(networkInterfaces()).flat().find((x) => x.family === 'IPv4' && !x.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(x.address))?.address
   ok(ip, `tiene dirección de red (${ip})`)
   const crt = Buffer.from(await (await fetch(`http://${ip}:7080/comanda.crt`)).arrayBuffer())
@@ -42,6 +44,6 @@ if (fase === 'crear') {
 } else {
   const token = await entrar()
   ok(token, `${fase}: el equipo sigue autorizado y el PIN funciona`)
-  const s = await pedir('sincronizar', { p_movimientos: [], p_cursor: 0, p_token: token })
+  const s = await pedir('sincronizar', await deEste({ p_movimientos: [], p_cursor: 0, p_token: token }))
   ok(s.filas?.some((f) => f.t === 'config' && f.datos.nombreLocal === 'La Esquina'), `${fase}: los datos siguen ahí`)
 }

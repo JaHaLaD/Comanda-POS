@@ -1,6 +1,5 @@
 import {
-  ArrowLeft, ChefHat, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon,
-} from 'lucide-react'
+  ArrowLeft, ChefHat, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Upload, Waypoints, type LucideIcon, FileSpreadsheet } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
 import { frasesDe } from '../../domain/notas'
@@ -14,6 +13,7 @@ import { usePuerta } from '../../nube/local'
 import { plural } from '../../lib/formato'
 import { Accesos } from './Accesos'
 import { Nube } from './Nube'
+import { CargarDatos } from './Planilla'
 import { PracticaYPuesta } from './Practica'
 import { Respaldos } from './Respaldos'
 import { Traspaso } from './Traspaso'
@@ -38,11 +38,12 @@ const CANALES: { id: Canal; nombre: string; detalle: string }[] = [
 
 const CORTO: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación' }
 
-type Seccion = 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
+type Seccion = 'datos' | 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
 const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono: LucideIcon }[] }[] = [
   { nombre: 'Mi local', secciones: [
     { id: 'establecimiento', nombre: 'Establecimiento', Icono: Store },
     { id: 'canales', nombre: 'Canales de venta', Icono: Waypoints },
+    { id: 'datos', nombre: 'Cargar carta y datos', Icono: FileSpreadsheet },
   ] },
   { nombre: 'Operación', secciones: [
     { id: 'mesas', nombre: 'Mesas y reservas', Icono: LayoutGrid },
@@ -183,6 +184,7 @@ export function Configuracion() {
         <Interruptor disabled={recibe.recibir} titulo="Imprimir comandas al enviar" detalle="Al enviar un pedido o cobrar una venta rápida se abre la impresión de 80 mm, una hoja por estación. Actívalo solo donde haya impresora." activo={imprime} onCambio={(v) => { guardarImprimeAlEnviar(v); setImprime(v) }} />
       </Panel>
     ),
+    datos: <CargarDatos />,
     practica: <PracticaYPuesta />,
     respaldo: LOCAL ? <div className="space-y-4"><Respaldos /><Traspaso /></div> : (
       <Panel titulo="Pruebas y respaldo">
@@ -214,6 +216,7 @@ export function Configuracion() {
     nube: s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
     accesos: alertas ? `${plural(alertas, 'aviso', 'avisos')} por revisar` : 'Ingresos, equipos e intentos rechazados',
     impresion: recibe.recibir ? 'Imprime lo de todos los equipos' : imprime ? 'Imprime al enviar' : 'Impresión manual',
+    datos: `Excel y cartas listas · ${plural(s.productos.length, 'producto', 'productos')}`,
     practica: practica ? 'Modo práctica encendido' : 'Probar sin tocar lo real · borrar ventas de prueba',
     respaldo: LOCAL ? 'Copia diaria cifrada' : c.modoPruebas ? 'Modo de pruebas encendido' : 'Descargar o cargar datos',
   }

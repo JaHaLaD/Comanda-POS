@@ -16,7 +16,7 @@ export function Carta() {
   const nuevo = (): Producto => ({ id: uid(), nombre: '', categoriaId: s.categorias[0].id, precio: 0, activo: true, pasos: [], componentes: [{ id: uid(), nombre: '', estacionId: s.estaciones[0].id, receta: [] }] })
   const estaciones = (p: Producto) => [...new Set(p.componentes.map((c) => s.estaciones.find((e) => e.id === c.estacionId)?.nombre))].join(' + ')
   return (
-    <Pagina titulo="Carta" bajada="Productos, combos, recetas y los pasos que ve el garzón al pedirlos." accion={<div className="flex gap-2"><Boton variante="borde" onClick={() => setCategorias(true)}>Categorías</Boton><Boton onClick={() => setEditar(nuevo())}><Plus size={20} /> Nuevo producto</Boton></div>}>
+    <Pagina titulo="Carta" bajada="Productos, combos, recetas y los pasos que ve el garzón al pedirlos." accion={<div className="flex gap-2"><Boton variante="borde" onClick={() => setCategorias(true)}>Categorías</Boton><Boton onClick={() => { if (!s.categorias.length) { resultado('Primero crea una categoría.'); setCategorias(true) } else setEditar(nuevo()) }}><Plus size={20} /> Nuevo producto</Boton></div>}>
       <Campo etiqueta="Buscar producto" type="search" value={texto} onChange={(e) => setTexto(e.target.value)} />
       {s.categorias.map((c) => {
         const ps = s.productos.filter((p) => p.categoriaId === c.id && (!q || normalizar(p.nombre).includes(q)))
@@ -37,6 +37,7 @@ export function Carta() {
           </Panel>
         )
       })}
+      {!s.productos.length && !q && <Vacio>Aún no hay productos. Agrégalos uno a uno o carga un Excel en Configuración → Cargar carta y datos.</Vacio>}
       {q && !s.productos.some((p) => normalizar(p.nombre).includes(q)) && <Vacio>Nada coincide con «{texto}».</Vacio>}
       {editar && <Editor key={editar.id} inicial={editar} onCerrar={() => setEditar(null)} />}
       {categorias && <Categorias onCerrar={() => setCategorias(false)} />}

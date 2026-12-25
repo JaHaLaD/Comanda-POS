@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, expect, it } from 'vitest'
 import { cargaInicial } from '../src/domain/movimientos'
+import { conPlantilla } from '../src/domain/plantillas'
 import { leerArchivo, paraTraspasar } from '../src/domain/traspaso'
 import type { Datos } from '../src/domain/types'
 import { datosDePrueba } from '../src/store/seed'
@@ -100,4 +101,15 @@ it('reconoce un archivo que no es de Comanda', () => {
   for (const x of ['hola', '[]', 'null', '{"config":{}}', JSON.stringify({ ...archivo(), mesas: [1] })]) expect(leerArchivo(x)).toHaveProperty('error')
   expect(leerArchivo(JSON.stringify(archivo()))).toHaveProperty('config')
   expect(JSON.stringify(paraTraspasar(archivo(), true).p_usuarios)).not.toMatch(/pinHash|sal"/)
+})
+
+it.each(['via_veneto', 'vacio'] as const)('cambiar la carta por «%s» deja solo lo nuevo y conserva personas y PIN', async (id) => {
+  const antes = personas()
+  const d = conPlantilla(base, id)
+  expect(await traer({ ...d, usuarios: [], perfiles: [] }, false)).toMatchObject({ ok: true, sinPin: [] })
+  expect(vivas('productos')).toHaveLength(d.productos.length)
+  expect(vivas('mesas')).toHaveLength(d.mesas.length)
+  expect(vivas('insumos')).toEqual([])
+  expect(vivas('config')[0].nombreLocal).toBe(d.config.nombreLocal)
+  expect(personas()).toEqual(antes)
 })

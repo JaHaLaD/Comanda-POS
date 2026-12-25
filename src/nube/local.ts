@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 import { cargaInicial } from '../domain/movimientos'
 import { puede } from '../domain/permisos'
+import { conPlantilla, type IdPlantilla } from '../domain/plantillas'
 import type { Traspaso } from '../domain/traspaso'
 import type { Perfil, Usuario } from '../domain/types'
 import { useStore } from '../store'
 import { enPractica, guardarLocal, leerLocal, leerToken, marcarPractica, marcarVinculado, olvidarTodo, vinculado } from '../store/almacen'
 import type { Fallo } from '../store/base'
-import { sinVentas } from '../store/sinc'
 import { olvidarPin } from './sinConexion'
 import { LOCAL, SIN_SERVIDOR } from './modo'
 
@@ -100,12 +100,12 @@ export async function restaurarRespaldo(archivo: Blob, clave: string): Promise<F
 
 /** Quien instala: el primer administrador. */
 export const adminInicial = (): Usuario => S().usuarios.find((u) => puede(u, S().perfiles, 'equipo') && puede(u, S().perfiles, 'configurar'))!
-export async function crearEnServidor(nombre: string, pin: string): Promise<Fallo> {
+export async function crearEnServidor(nombre: string, pin: string, plantilla: IdPlantilla): Promise<Fallo> {
   const s = S()
   const admin = adminInicial().id
   const r = await pedir('crear_local', {
     p_perfiles: s.perfiles, p_usuarios: s.usuarios.map((u) => (u.id === admin ? { ...u, nombre: nombre.trim() } : u)),
-    p_admin: admin, p_pin: pin, p_cambios: cargaInicial({ ...s, ...sinVentas(s), turnos: [] }).flat(),
+    p_admin: admin, p_pin: pin, p_cambios: cargaInicial({ ...conPlantilla(s, plantilla), turnos: [] }).flat(),
   })
   if (!r) return SIN_SERVIDOR
   if (r.datos.error) return r.datos.error as string

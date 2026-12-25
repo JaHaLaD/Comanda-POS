@@ -50,3 +50,14 @@ export const choqueReserva = (r: Pick<Reserva, 'fechaHora' | 'mesaIds'> & { id?:
 /** Personas sentadas ahora mismo en el local. */
 export const ocupacion = (cuentas: Cuenta[]) =>
   cuentas.filter((c) => c.canal === 'mesa' && abierta(c)).reduce((a, c) => a + activos(c).length, 0)
+
+/** Tamaño de una mesa en el plano, en porcentaje. */
+export const medidas = (m: Pick<Mesa, 'forma' | 'capacidad'>) => ({ w: m.forma === 'barra' ? 15 : m.capacidad >= 6 ? 20 : 17, h: 23 })
+
+/** Primer hueco del plano donde cabe una mesa sin tapar otra. */
+export function lugarLibre(mesas: Pick<Mesa, 'x' | 'y' | 'forma' | 'capacidad'>[]): { x: number; y: number } {
+  for (let y = 4; y <= 76; y += 4)
+    for (let x = 2; x <= 82; x += 4)
+      if (mesas.every((m) => x + 18 <= m.x || m.x + medidas(m).w + 1 <= x || y + 24 <= m.y || m.y + 24 <= y)) return { x, y }
+  return { x: 40, y: 38 }
+}
