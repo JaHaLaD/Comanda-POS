@@ -13,7 +13,8 @@ import { usePuerta } from '../../nube/local'
 import { plural } from '../../lib/formato'
 import { Accesos } from './Accesos'
 import { Nube } from './Nube'
-import { guardarImprimeAlEnviar, imprimeAlEnviar } from '../produccion/Comandas'
+import { Respaldos } from './Respaldos'
+import { alternarEstacion, guardarImprimeAlEnviar, imprimeAlEnviar, recibirComandas, usePreferencias } from '../produccion/impresion'
 import { ir, useRuta } from '../../ui/hooks'
 import { Boton, Campo, CampoNumero, Interruptor, Lista, Modal, Panel } from '../../ui/kit'
 
@@ -51,7 +52,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
     LOCAL ? { id: 'nube', nombre: 'Servidor y equipos', Icono: Server } : { id: 'nube', nombre: 'Nube', Icono: Cloud },
     ...(LOCAL ? [{ id: 'accesos' as const, nombre: 'Registro de accesos', Icono: ShieldAlert }] : []),
     { id: 'impresion', nombre: 'Impresión', Icono: Printer },
-    { id: 'respaldo', nombre: 'Pruebas y respaldo', Icono: DatabaseBackup },
+    { id: 'respaldo', nombre: LOCAL ? 'Respaldos' : 'Pruebas y respaldo', Icono: DatabaseBackup },
   ] },
 ]
 
@@ -67,6 +68,7 @@ export function Configuracion() {
   const [nueva, setNueva] = useState('')
   const [borrar, setBorrar] = useState<string | null>(null)
   const [imprime, setImprime] = useState(imprimeAlEnviar)
+  const recibe = usePreferencias()
   const archivo = useRef<HTMLInputElement>(null)
   const tipo = TIPOS.find((t) => t.id === c.tipo)!
 
@@ -160,10 +162,22 @@ export function Configuracion() {
     accesos: <Accesos />,
     impresion: (
       <Panel titulo="Impresión" bajada="Solo afecta al celular, tablet o computador que estás usando.">
-        <Interruptor titulo="Imprimir comandas al enviar" detalle="Al enviar un pedido o cobrar una venta rápida se abre la impresión de 80 mm, una hoja por estación. Actívalo solo donde haya impresora." activo={imprime} onCambio={(v) => { guardarImprimeAlEnviar(v); setImprime(v) }} />
+        <Interruptor titulo="Imprimir las comandas de todos los equipos" detalle="Las que lleguen de los celulares salen solas en este equipo. Enciéndelo en el que tiene la impresora y deja Comanda abierta ahí." activo={recibe.recibir} onCambio={(v) => { recibirComandas(v); setImprime(imprimeAlEnviar()) }} />
+        {recibe.recibir && (
+          <fieldset className="mb-3 rounded-xl bg-suave px-3 pt-3 pb-1">
+            <legend className="sr-only">Estaciones que imprime este equipo</legend>
+            <p className="text-sm text-tinta2">Estaciones que imprime este equipo:</p>
+            {s.estaciones.map((e) => (
+              <label key={e.id} className="flex min-h-12 items-center gap-3 font-semibold">
+                <input type="checkbox" checked={!recibe.sinEstaciones.includes(e.id)} onChange={(x) => alternarEstacion(e.id, x.target.checked)} className="size-5 shrink-0 accent-(--accion)" /> {e.nombre}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <Interruptor disabled={recibe.recibir} titulo="Imprimir comandas al enviar" detalle="Al enviar un pedido o cobrar una venta rápida se abre la impresión de 80 mm, una hoja por estación. Actívalo solo donde haya impresora." activo={imprime} onCambio={(v) => { guardarImprimeAlEnviar(v); setImprime(v) }} />
       </Panel>
     ),
-    respaldo: (
+    respaldo: LOCAL ? <Respaldos /> : (
       <Panel titulo="Pruebas y respaldo">
         <Interruptor disabled={vinculado()} titulo="Modo de pruebas" detalle="Permite cambiar de perfil desde el encabezado sin PIN. Apágalo antes de operar de verdad." activo={c.modoPruebas} onCambio={(modoPruebas) => s.configurar({ modoPruebas })} />
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -192,8 +206,8 @@ export function Configuracion() {
     cobro: `Propina ${c.propinaPct}% · corte ${c.horaCorte}`,
     nube: !vinculado() ? 'Sin vincular' : !s.sinc.activa ? 'Vinculado, sin compartir datos' : s.sinc.soloLocal ? 'Operación 100% Local' : 'Comparte datos',
     accesos: alertas ? `${plural(alertas, 'aviso', 'avisos')} por revisar` : 'Ingresos, equipos e intentos rechazados',
-    impresion: imprime ? 'Imprime al enviar' : 'Impresión manual',
-    respaldo: c.modoPruebas ? 'Modo de pruebas encendido' : 'Descargar o cargar datos',
+    impresion: recibe.recibir ? 'Imprime lo de todos los equipos' : imprime ? 'Imprime al enviar' : 'Impresión manual',
+    respaldo: LOCAL ? 'Copia diaria cifrada' : c.modoPruebas ? 'Modo de pruebas encendido' : 'Descargar o cargar datos',
   }
 
   return (

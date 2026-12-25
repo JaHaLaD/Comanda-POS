@@ -1,0 +1,46 @@
+name: Instalador de Windows
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['instalador/**', 'servidor/**', 'src/**', 'package.json', '.github/workflows/instalador.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  armar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:local
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: instalador/armar.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ComandaInstalador
+          path: |
+            dist-instalador/ComandaInstalador.exe
+            dist-instalador/ComandaInstalador.exe.sha256
+          retention-days: 30
+
+  probar:
+    needs: armar
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ComandaInstalador
+          path: instalador-listo
+      - name: Instalar, usar, caerse, actualizar y desinstalar en Windows
+        shell: pwsh
+        run: instalador/probar.ps1 instalador-listo/ComandaInstalador.exe

@@ -11,6 +11,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { abrirCertificados, type Certificados } from './certificados'
 import { crearServidor } from './http'
 import { abrirLocal, type Local } from './nucleo'
+import { abrirRespaldos } from './respaldos'
 
 let local: Local, s: ReturnType<typeof crearServidor>, U: string, H: string, c: Certificados, ca: string
 beforeAll(async () => {
@@ -21,7 +22,7 @@ beforeEach(async () => {
   const d = mkdtempSync(join(tmpdir(), 'comanda-'))
   writeFileSync(join(d, 'index.html'), 'app')
   local = abrirLocal(':memory:')
-  s = crearServidor(local, d, c)
+  s = crearServidor(local, d, c, abrirRespaldos(local, d))
   await Promise.all([s.http, s.https].map((x) => new Promise<void>((ok) => x.listen(0, '127.0.0.1', ok))))
   U = `https://127.0.0.1:${(s.https.address() as AddressInfo).port}`
   H = `http://127.0.0.1:${(s.http.address() as AddressInfo).port}`

@@ -10,7 +10,7 @@ const NOMBRES: Record<string, string> = {
   local_creado: 'Se creó el local', codigo_creado: 'Se creó un código para autorizar', codigo_rechazado: 'Código equivocado o vencido',
   equipo_aprobado: 'Equipo autorizado', equipo_anulado: 'Se quitó el acceso al equipo', equipo_anulado_intento: 'Un equipo sin acceso intentó entrar',
   ingreso: 'Entró con su PIN', pin_rechazado: 'PIN incorrecto', pin_bloqueado: 'PIN bloqueado por muchos intentos', persona_guardada: 'Cambió los datos de una persona', persona_quitada: 'Quitó a una persona',
-  perfil_guardado: 'Cambió un perfil', cambio_rechazado: 'Cambio no permitido',
+  perfil_guardado: 'Cambió un perfil', clave_vista: 'Vio la clave de recuperación', respaldo_descargado: 'Descargó un respaldo', respaldo_restaurado: 'Se recuperó un respaldo', cambio_rechazado: 'Cambio no permitido',
 }
 
 /** Quién entró, desde qué equipo, y lo que el servidor rechazó. */

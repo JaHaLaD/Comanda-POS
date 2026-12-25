@@ -6,6 +6,7 @@ import { hostname } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
 import { ipsLocales, type Certificados } from './certificados'
 import { paginaCerrada, paginaInstalar } from './instalar'
+import type { Respaldos } from './respaldos'
 import { FUNCIONES, type Local } from './nucleo'
 
 /** Entrada por la red. Quien no tenga la llave de un equipo aprobado solo puede descargar la app y probar un código. */
@@ -15,6 +16,8 @@ const COOKIE = { cifrada: '__Host-comanda_equipo', pc: 'comanda_equipo' }
 const MAX_CONEXIONES_POR_IP = 60
 const MAX_VIVOS_POR_EQUIPO = 12
 const MAX_CUERPO = 4 * 1024 * 1024
+const MAX_RESPALDO = 512 * 1024 * 1024
+const DE_RESPALDO = ['respaldo_estado', 'respaldo_clave', 'respaldo_ahora'] as const
 const TIPOS: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.json': 'application/json',
@@ -46,7 +49,7 @@ export interface Servidor {
   renovar: () => void
   cerrarTodo: () => Promise<void>
 }
-export function crearServidor(local: Local, carpeta: string, certificados: Certificados): Servidor {
+export function crearServidor(local: Local, carpeta: string, certificados: Certificados, respaldos: Respaldos): Servidor {
   const vivos = new Map<ServerResponse, string>()
   const codigosPorIp = freno(10, 10 * 60_000)
   const codigosEnTotal = freno(600, 10 * 60_000)
@@ -71,7 +74,7 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
     const equipo = local.equipoDe(llave)
     const aprobado = typeof equipo === 'object'
     if (ruta === '/api/estado' && q.method === 'GET')
-      return responder(r, 200, aprobado ? { aprobado, equipo: equipo.nombre, ...local.estado(), direcciones: direcciones(http, https), huella: certificados.huella } : { aprobado, anulado: equipo === 'anulado' })
+      return responder(r, 200, aprobado ? { aprobado, equipo: equipo.nombre, ...local.estado(), direcciones: direcciones(http, https), huella: certificados.huella } : { aprobado, anulado: equipo === 'anulado', ...(!cifrada && local.sinEquipos() && { primero: true }) })
 
     if (ruta === '/api/vivo' && q.method === 'GET') {
       if (!aprobado) return responder(r, 401, { error: 'Equipo no autorizado.', codigo: 'equipo' })
@@ -85,17 +88,33 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
 
     if (q.method !== 'POST') return responder(r, 404, { error: 'No existe.' })
     // Otra página abierta en el mismo celular no puede mandar órdenes a nombre del equipo.
+    if (ruta === '/api/restaurar' && mismoOrigen(q, cifrada) && q.headers['content-type'] === 'application/octet-stream') {
+      if (!aprobado) return responder(r, 401, { error: 'Este equipo no está autorizado.', codigo: 'equipo' })
+      if (local.estado().listo) return responder(r, 200, { error: 'Este servidor ya tiene un local. Un respaldo solo se carga en uno nuevo.' }, { Connection: 'close' })
+      const x = respaldos.restaurar(equipo, await leer(q, MAX_RESPALDO), String(q.headers['x-clave'] ?? ''))
+      responder(r, 200, x)
+      return anunciar()
+    }
     if (!mismoOrigen(q, cifrada) || !/^application\/json\b/.test(q.headers['content-type'] ?? '')) return responder(r, 403, { error: 'Solicitud no permitida.' })
 
     if (ruta === '/api/aprobar') {
       if (!codigosPorIp(q.socket.remoteAddress ?? '') || !codigosEnTotal('todos')) return responder(r, 429, { error: 'Demasiados intentos. Espera unos minutos.' })
       const p = await cuerpo(q, 2048)
-      const x = local.aprobar(p.codigo, p.nombre)
+      const x = !cifrada && !p.codigo && local.sinEquipos() ? local.aprobarPrimero(p.nombre) : local.aprobar(p.codigo, p.nombre)
       if ('error' in x) return responder(r, 200, x)
       return responder(r, 200, { ok: true }, { 'Set-Cookie': `${galleta}=${x.llave}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000${cifrada ? '; Secure' : ''}` })
     }
 
     if (!aprobado) return responder(r, 401, { error: 'Este equipo no está autorizado.', codigo: 'equipo', anulado: equipo === 'anulado' })
+    if (ruta === '/api/respaldo_descargar') {
+      const x = await respaldos.descargar(equipo, await cuerpo(q, 2048))
+      if ('error' in x) return responder(r, 200, x)
+      r.writeHead(200, { ...CABECERAS, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Length': x.length })
+      r.end(x)
+      return
+    }
+    const deRespaldo = DE_RESPALDO.find((f) => ruta === `/api/${f}`)
+    if (deRespaldo) return responder(r, 200, await respaldos[deRespaldo](equipo, await cuerpo(q, 2048)))
     const nombre = FUNCIONES.find((f) => ruta === `/api/${f}`)
     if (!nombre) return responder(r, 404, { error: 'No existe.' })
     const p = await cuerpo(q, MAX_CUERPO)
@@ -183,15 +202,19 @@ export function direcciones(http: Server, https: Pick<Server, 'address'>): Direc
 
 class Invalido extends Error { constructor(public estado: number, m: string) { super(m) } }
 
-async function cuerpo(q: IncomingMessage, max: number): Promise<Record<string, any>> {
+async function leer(q: IncomingMessage, max: number): Promise<Buffer> {
   const partes: Buffer[] = []
   let n = 0
   for await (const x of q) {
     if ((n += (x as Buffer).length) > max) throw new Invalido(413, 'Envío demasiado grande.')
     partes.push(x as Buffer)
   }
+  return Buffer.concat(partes)
+}
+async function cuerpo(q: IncomingMessage, max: number): Promise<Record<string, any>> {
+  const x = await leer(q, max)
   try {
-    const p = JSON.parse(Buffer.concat(partes).toString('utf8'))
+    const p = JSON.parse(x.toString('utf8'))
     if (typeof p === 'object' && p !== null && !Array.isArray(p)) return p
   } catch { /* se responde abajo */ }
   throw new Invalido(400, 'Envío no válido.')

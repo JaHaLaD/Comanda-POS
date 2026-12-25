@@ -114,6 +114,8 @@
 
 @media print {
   body:has(> .hoja-comandas) > :not(.hoja-comandas) { display: none; }
+  /* La cola de impresión no arrastra las comandas que alguien tenga abiertas en pantalla. */
+  body:has(> .de-la-cola) > .hoja-comandas:not(.de-la-cola) { display: none; }
   .hoja-comandas, .hoja-comandas * { color: #000; }
   .hoja-comandas { display: block; width: 72mm; background: #fff; }
   .hoja-comandas pre { margin: 0; font: 600 calc(72mm / 24.2) / 1.3 ui-monospace, 'Roboto Mono', 'DejaVu Sans Mono', monospace; white-space: pre; }

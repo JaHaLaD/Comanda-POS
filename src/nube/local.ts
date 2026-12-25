@@ -18,7 +18,7 @@ const S = () => useStore.getState()
 export interface Direccion { instalar: string; app: string }
 type Estado = 'revisando' | 'sin_servidor' | 'sin_permiso' | 'crear' | 'otro' | 'listo'
 /** Qué ve este equipo antes de la pantalla de ingreso. Uno que ya entró antes abre aunque el PC esté apagado. */
-export const usePuerta = create<{ estado: Estado; anulado?: boolean; direcciones: Direccion[]; huella?: string; alertas: number }>(() => ({ estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [], alertas: 0 }))
+export const usePuerta = create<{ estado: Estado; anulado?: boolean; primero?: boolean; direcciones: Direccion[]; huella?: string; alertas: number }>(() => ({ estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [], alertas: 0 }))
 
 /** undefined = el servidor no respondió como se esperaba. */
 export async function pedir(funcion: string, datos?: object): Promise<{ estado: number; datos: any } | undefined> {
@@ -31,7 +31,7 @@ export async function pedir(funcion: string, datos?: object): Promise<{ estado: 
   } catch { return undefined }
 }
 
-export interface EstadoServidor { aprobado: boolean; anulado?: boolean; local?: string; listo?: boolean; direcciones?: Direccion[]; huella?: string }
+export interface EstadoServidor { aprobado: boolean; anulado?: boolean; primero?: boolean; local?: string; listo?: boolean; direcciones?: Direccion[]; huella?: string }
 export async function revisarPuerta(): Promise<void> {
   const r = await pedir('estado')
   if (!r || r.estado !== 200) return usePuerta.setState({ estado: vinculado() ? 'listo' : 'sin_servidor' })
@@ -39,7 +39,7 @@ export async function revisarPuerta(): Promise<void> {
   if (!e.aprobado) {
     // Un administrador sacó este equipo: no debe quedar nada del local en él.
     if (e.anulado && vinculado()) { olvidarTodo(); location.reload(); return }
-    return usePuerta.setState({ estado: 'sin_permiso', anulado: e.anulado })
+    return usePuerta.setState({ estado: 'sin_permiso', anulado: e.anulado, primero: e.primero })
   }
   usePuerta.setState({ direcciones: e.direcciones ?? [], huella: e.huella })
   if (vinculado()) {
@@ -82,6 +82,16 @@ export async function aprobarEquipo(codigo: string, nombre: string): Promise<Fal
   const r = await pedir('aprobar', { codigo, nombre })
   if (!r) return SIN_SERVIDOR
   if (r.datos.error) return r.datos.error as string
+  await revisarPuerta()
+}
+
+/** Recupera un respaldo en un servidor recién instalado. */
+export async function restaurarRespaldo(archivo: Blob, clave: string): Promise<Fallo> {
+  try {
+    const r = await fetch('/api/restaurar', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Clave': clave.toUpperCase().replace(/[^A-Z0-9]/g, '') }, body: archivo })
+    const x = await r.json() as { error?: string }
+    if (x.error) return x.error
+  } catch { return SIN_SERVIDOR }
   await revisarPuerta()
 }
 

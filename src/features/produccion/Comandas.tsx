@@ -5,11 +5,6 @@ import { textoTicket, type Ticket } from '../../domain/ticket'
 import { plural } from '../../lib/formato'
 import { Boton, Modal } from '../../ui/kit'
 
-const CLAVE_IMPRIMIR = 'comanda-imprimir-al-enviar'
-/** Preferencia de este equipo, no del local: solo sirve donde hay impresora. */
-export const imprimeAlEnviar = () => localStorage.getItem(CLAVE_IMPRIMIR) === 'si'
-export const guardarImprimeAlEnviar = (v: boolean) => localStorage.setItem(CLAVE_IMPRIMIR, v ? 'si' : 'no')
-
 /** Vista previa e impresión de 80 mm, una hoja por estación. */
 export function Comandas({ tickets, titulo, auto = false, onCerrar }: { tickets: Ticket[]; titulo: string; auto?: boolean; onCerrar: () => void }) {
   const lanzada = useRef(false)

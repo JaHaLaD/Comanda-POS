@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { backup, DatabaseSync } from 'node:sqlite'
 import { aplicarEn, TABLAS, type Cambio, type Fila, type Movimiento } from '../src/domain/movimientos'
 import { puede } from '../src/domain/permisos'
 import { Rechazo, revisar } from './reglas'
@@ -11,7 +11,7 @@ import type { Autorizacion, Perfil, Permiso, PermisoAutorizacion, Turno, Usuario
  */
 
 type Objeto = Record<string, any>
-type Falla = { error: string; codigo?: string }
+export type Falla = { error: string; codigo?: string }
 
 const DIA = 86_400_000
 const SESION_MS = 16 * 3600_000
@@ -264,6 +264,11 @@ export function abrirLocal(archivo: string) {
       })
       return { codigo, vence }
     },
+    /** El propio PC, recién instalado, no necesita código: nadie más puede llegar por ahí. */
+    aprobarPrimero(nombre: unknown): { llave: string } | Falla {
+      return uno('select 1 from equipos') ? { error: 'Este PC ya tiene equipos autorizados: hace falta un código.' } : api.aprobar(api.nuevoCodigo().codigo, nombre)
+    },
+    sinEquipos: () => !uno('select 1 from equipos'),
     aprobar(codigo: unknown, nombre: unknown): { llave: string } | Falla {
       const n = texto(nombre, 40)
       if (!n) return { error: 'Escribe un nombre para este equipo.' }
@@ -458,6 +463,52 @@ export function abrirLocal(archivo: string) {
         const n = novedades(cursor)
         return { vistos: ms.map((m) => m.id), rechazos, ...(yo && autorizado(yo, 'equipo') && { alertas: alertas() }), filas: [...n.filas, ...deVuelta.values()], cursor: n.cursor, mas: n.mas }
       })
+    },
+    // ---------- Respaldos ----------
+    comoAdmin, anotar,
+    /** Se crea una vez y se anota en papel: con ella se recupera el local en otro PC. */
+    claveRespaldo(): string {
+      let c = ajuste('clave_respaldo')
+      if (!c) {
+        c = Array.from({ length: 5 }, () => Array.from({ length: 5 }, () => LETRAS[randomInt(LETRAS.length)]).join('')).join('-')
+        fijar('clave_respaldo', c)
+      }
+      return c
+    },
+    estadoRespaldo(nuevo?: { ultimo?: number; externo?: number; error?: string }): { ultimo?: number; externo?: number; error?: string } {
+      if (nuevo) fijar('respaldo', JSON.stringify(nuevo))
+      return JSON.parse(ajuste('respaldo') ?? '{}')
+    },
+    /** Copia coherente aunque se esté vendiendo. No lleva llaves de equipos ni sesiones. */
+    async copiar(destino: string): Promise<void> {
+      api.claveRespaldo()
+      await backup(db, destino)
+      const c = new DatabaseSync(destino)
+      try {
+        c.exec(`pragma journal_mode = delete; pragma foreign_keys = off; ${['sesiones', 'conocidos', 'codigos', 'equipos'].map((t) => `delete from ${t};`).join(' ')} vacuum;`)
+      } finally { c.close() }
+    },
+    /** Solo en un servidor sin local. Los equipos se autorizan de nuevo. */
+    restaurar(archivo: string, equipo: Equipo): { ok: true } | Falla {
+      db.prepare('attach ? as copia').run(archivo)
+      try {
+        return juntos(() => {
+          if (api.estado().listo) return { error: 'Este servidor ya tiene un local.' }
+          for (const [t, c] of [
+            ['filas', 't, id, datos, borrado, rev, orden, cambiado'], ['pins', 'usuario_id, sal, clave, fallos, hasta'],
+            ['movimientos', 'id, usuario_id, equipo_id, recibido, con_sesion, rechazo, cambios'],
+          ]) db.exec(`delete from main.${t}; insert into main.${t} (${c}) select ${c} from copia.${t}`)
+          db.exec("insert into main.registro (fecha, tipo, equipo_id, usuario_id, detalle) select fecha, tipo, null, usuario_id, detalle from copia.registro order by id")
+          db.exec("insert into main.ajustes select clave, valor from copia.ajustes where clave in ('rev', 'clave_respaldo') on conflict (clave) do update set valor = excluded.valor")
+          if (!quedaAdmin()) throw new Rechazo(SIN_ADMIN)
+          anotar('respaldo_restaurado', equipo.id)
+          fijar('registro_visto', String(uno<{ n: number }>('select coalesce(max(id), 0) n from registro')!.n))
+          return { ok: true as const }
+        })
+      } catch (e) {
+        if (e instanceof Rechazo) return { error: e.message }
+        throw e
+      } finally { db.exec('detach copia') }
     },
     cerrar: () => db.close(),
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { adminInicial, aprobarEquipo, crearEnServidor, revisarPuerta, usarEsteServidor, usePuerta } from '../../nube/local'
+import { adminInicial, aprobarEquipo, crearEnServidor, restaurarRespaldo, revisarPuerta, usarEsteServidor, usePuerta } from '../../nube/local'
 import { plural } from '../../lib/formato'
 import { useStore } from '../../store'
 import { useTema } from '../../ui/hooks'
@@ -8,7 +8,7 @@ import { Boton, Campo } from '../../ui/kit'
 /** Lo primero que ve un equipo que el servidor del local no conoce. No muestra nada del local. */
 export function Puerta() {
   useTema()
-  const { estado, anulado } = usePuerta()
+  const { estado, anulado, primero } = usePuerta()
   const pendientes = useStore((s) => s.sinc.cola.length)
   useEffect(() => {
     if (estado !== 'sin_servidor') return
@@ -30,7 +30,7 @@ export function Puerta() {
             <Boton className="w-full" onClick={() => void revisarPuerta()}>Intentar ahora</Boton>
           </>
         )}
-        {estado === 'sin_permiso' && <Codigo anulado={anulado} />}
+        {estado === 'sin_permiso' && (primero ? <Primero /> : <Codigo anulado={anulado} />)}
         {estado === 'crear' && <Crear />}
         {estado === 'otro' && (
           <>
@@ -66,6 +66,35 @@ function Formulario({ accion, enviar, children }: { accion: string; enviar: () =
   )
 }
 
+function Primero() {
+  const [nombre, setNombre] = useState('PC de caja')
+  return (
+    <>
+      <h1 className="mb-2 text-xl">Comanda quedó instalada</h1>
+      <p className="mb-5 text-tinta2">Este PC será el servidor del local. Ponle un nombre para reconocerlo; los demás equipos se autorizan después.</p>
+      <Formulario accion="Continuar" enviar={() => aprobarEquipo('', nombre)}>
+        <Campo etiqueta="Nombre de este equipo" value={nombre} required maxLength={40} autoComplete="off" onChange={(e) => setNombre(e.target.value)} />
+      </Formulario>
+    </>
+  )
+}
+
+function Recuperar({ volver }: { volver: () => void }) {
+  const [archivo, setArchivo] = useState<File>()
+  const [clave, setClave] = useState('')
+  return (
+    <>
+      <h1 className="mb-2 text-xl">Recuperar un respaldo</h1>
+      <p className="mb-5 text-tinta2">Vuelven las ventas, la carta, las personas y sus PIN. Los demás equipos se autorizan de nuevo.</p>
+      <Formulario accion="Recuperar" enviar={async () => (archivo ? restaurarRespaldo(archivo, clave) : 'Elige el archivo de respaldo.')}>
+        <label className="block"><span className="mb-1 block font-semibold">Archivo .respaldo</span><input type="file" accept=".respaldo" className="w-full min-w-0 text-sm" onChange={(e) => setArchivo(e.target.files?.[0])} /></label>
+        <Campo etiqueta="Clave de recuperación" value={clave} required maxLength={40} autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(e) => setClave(e.target.value.toUpperCase())} />
+      </Formulario>
+      <Boton variante="suave" className="mt-3 w-full" onClick={volver}>Volver</Boton>
+    </>
+  )
+}
+
 function Codigo({ anulado }: { anulado?: boolean }) {
   // El código QR trae el código después del «#»: esa parte nunca viaja por la red.
   const [codigo, setCodigo] = useState(() => /^#\/autorizar\/([A-Z0-9-]{8,9})$/.exec(location.hash)?.[1] ?? '')
@@ -85,7 +114,9 @@ function Codigo({ anulado }: { anulado?: boolean }) {
 
 function Crear() {
   const [f, setF] = useState(() => ({ nombre: adminInicial().nombre, pin: '', repetido: '' }))
+  const [recuperar, setRecuperar] = useState(false)
   const solo6 = (v: string) => v.replace(/\D/g, '')
+  if (recuperar) return <Recuperar volver={() => setRecuperar(false)} />
   return (
     <>
       <h1 className="mb-2 text-xl">Crear el local</h1>
@@ -98,6 +129,7 @@ function Crear() {
         <Campo etiqueta="Tu PIN de 6 dígitos" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={f.pin} onChange={(e) => setF({ ...f, pin: solo6(e.target.value) })} />
         <Campo etiqueta="Repite el PIN" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={f.repetido} onChange={(e) => setF({ ...f, repetido: solo6(e.target.value) })} />
       </Formulario>
+      <Boton variante="suave" className="mt-3 w-full" onClick={() => setRecuperar(true)}>Tengo un respaldo</Boton>
     </>
   )
 }

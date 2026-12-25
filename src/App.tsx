@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Acceso } from './features/acceso/Acceso'
 import { Puerta } from './features/acceso/Puerta'
 import { Cobro } from './features/cobro/Cobro'
+import { ColaImpresion } from './features/produccion/ColaImpresion'
 import { Pedido } from './features/pedido/Pedido'
 import { Armazon } from './layout/Armazon'
 import { MODULOS, moduloVisible } from './layout/modulos'
@@ -26,6 +27,7 @@ export function App() {
   return (
     <>
       {!adentro ? <Puerta /> : usuario?.activo ? <Contenido key={usuario.id} /> : <Acceso />}
+      {adentro && <ColaImpresion />}
       <CapaAutorizacion />
       <CapaAvisos />
     </>
