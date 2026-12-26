@@ -12,6 +12,7 @@ import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
@@ -20,6 +21,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -48,7 +50,10 @@ public class Principal extends Activity {
     private static final Pattern DIRECCION = Pattern.compile("(?:https://)?(\\d{1,3}(?:\\.\\d{1,3}){3})(?::(\\d{2,5}))?/?");
 
     private Memoria memoria;
+    private FrameLayout todo;
+    /** Vacía si Android cerró la página y Comanda no está a la vista: se abre de nuevo al volver. */
     private WebView web;
+    private long cierre;
     private LinearLayout ayuda;
     private TextView mensaje;
     private EditText direccion;
@@ -56,12 +61,21 @@ public class Principal extends Activity {
     private boolean fallo;
     private String rutaPendiente = "";
 
-    @SuppressLint("SetJavaScriptEnabled")
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         memoria = new Memoria(this);
         if (memoria.base().isEmpty()) memoria.base(direccionDelLocal());
-        FrameLayout todo = new FrameLayout(this);
+        todo = new FrameLayout(this);
+        crearWeb();
+        todo.addView(crearAyuda());
+        setContentView(todo);
+        tomarRuta(getIntent());
+        if (memoria.base().isEmpty()) mostrarAyuda("Escribe la dirección del PC del local. Aparece en Comanda, en Configuración → Servidor y equipos.");
+        else cargar();
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void crearWeb() {
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         WebSettings s = web.getSettings();
@@ -74,20 +88,15 @@ public class Principal extends Activity {
         web.setWebViewClient(new Cliente());
         web.setWebChromeClient(new Cromo());
         web.addJavascriptInterface(new Puente(), "ComandaAndroid");
-        todo.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        todo.addView(crearAyuda());
-        setContentView(todo);
-        tomarRuta(getIntent());
-        if (memoria.base().isEmpty()) mostrarAyuda("Escribe la dirección del PC del local. Aparece en Comanda, en Configuración → Servidor y equipos.");
-        else cargar();
+        todo.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); tomarRuta(i); irARuta(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); Escucha.visible = true; mandar(Escucha.REVISAR); }
+    @Override protected void onResume() { super.onResume(); Escucha.visible = true; if (web == null) { crearWeb(); cargar(); } mandar(Escucha.REVISAR); }
     @Override protected void onPause() { Escucha.visible = false; CookieManager.getInstance().flush(); super.onPause(); }
-    @Override protected void onDestroy() { Escucha.mostrando = false; web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { Escucha.mostrando = false; if (web != null) web.destroy(); super.onDestroy(); }
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { if (ayuda.getVisibility() != View.VISIBLE && web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
+    @Override public void onBackPressed() { if (ayuda.getVisibility() != View.VISIBLE && web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
 
     private void cargar() {
         fallo = false;
@@ -114,12 +123,16 @@ public class Principal extends Activity {
         rutaPendiente = r != null && r.matches("[a-z]{1,20}(/[\\w-]{1,60})?") ? r : "";
     }
     private void irARuta() {
-        if (rutaPendiente.isEmpty()) return;
+        if (rutaPendiente.isEmpty() || web == null) return;
         web.evaluateJavascript("location.hash='/" + rutaPendiente + "'", null);
         rutaPendiente = "";
     }
     private void mandar(String accion) {
         if (!memoria.turno() && !Escucha.PROBAR.equals(accion)) return;
+        iniciar(accion);
+    }
+    /** El servicio se detiene solo si el turno terminó. Detenerlo desde aquí, con otro pedido en camino, haría que Android cierre la app. */
+    private void iniciar(String accion) {
         try { startForegroundService(new Intent(this, Escucha.class).setAction(accion)); } catch (RuntimeException e) { /* Android no lo permitió ahora: se intenta al volver a la app */ }
     }
 
@@ -146,6 +159,7 @@ public class Principal extends Activity {
             Matcher x = DIRECCION.matcher(direccion.getText().toString().trim());
             if (!x.matches()) { mensaje.setText("Esa dirección no es válida. Debe ser como 192.168.1.10"); return; }
             memoria.base("https://" + x.group(1) + ":" + (x.group(2) == null ? "7443" : x.group(2)));
+            if (web == null) crearWeb();
             cargar();
         });
         ayuda.addView(mensaje);
@@ -157,7 +171,7 @@ public class Principal extends Activity {
         fallo = true;
         mensaje.setText(texto);
         direccion.setText(memoria.base().replace("https://", ""));
-        web.setVisibility(View.GONE);
+        if (web != null) web.setVisibility(View.GONE);
         ayuda.setVisibility(View.VISIBLE);
     }
 
@@ -176,6 +190,21 @@ public class Principal extends Activity {
         @Override public void onReceivedSslError(WebView v, SslErrorHandler h, SslError e) {
             h.cancel();
             mostrarAyuda("El PC que respondió no es el de tu local, o Comanda se instaló de nuevo ahí. Si fue eso, quita esta app y descárgala otra vez.");
+        }
+        /** Android cierra la página si falta memoria o si falla. Sin esto se llevaría la app entera, con los avisos. */
+        @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            if (v != web) return true;
+            todo.removeView(web);
+            web.destroy();
+            web = null;
+            Escucha.mostrando = false;
+            long ahora = SystemClock.elapsedRealtime();
+            boolean seguido = cierre != 0 && ahora - cierre < 10_000;
+            cierre = ahora;
+            if (seguido) mostrarAyuda("Comanda se cerró dos veces seguidas en este teléfono. Cierra otras apps y toca Conectar.");
+            else if (Escucha.visible) { crearWeb(); cargar(); }
+            else mandar(Escucha.REVISAR);
+            return true;
         }
         @Override public void onPageFinished(WebView v, String url) { if (!fallo) irARuta(); }
     }
@@ -207,7 +236,7 @@ public class Principal extends Activity {
             memoria.turno(activo);
             runOnUiThread(() -> {
                 pantalla();
-                if (activo) mandar(Escucha.REVISAR); else stopService(new Intent(Principal.this, Escucha.class));
+                if (activo) mandar(Escucha.REVISAR); else if (Escucha.viva) iniciar(Escucha.REVISAR);
             });
         }
         @JavascriptInterface public void mostrando(boolean si) { Escucha.mostrando = si; runOnUiThread(() -> mandar(Escucha.REVISAR)); }

@@ -34,7 +34,7 @@ import org.json.JSONObject;
 public class Escucha extends Service {
     static final String VOY = "voy", PROBAR = "probar", REVISAR = "revisar";
     /** Comanda está a la vista y ya muestra los avisos: aquí no se repiten. */
-    static volatile boolean visible, mostrando, conectada;
+    static volatile boolean visible, mostrando, conectada, viva;
     private static final int FIJA = 1, AVISO = 2;
     private static final String CANAL_FIJO = "conexion";
 
@@ -47,33 +47,38 @@ public class Escucha extends Service {
     private volatile HttpURLConnection conexion;
     private JSONObject ultimo;
     private String estado = "";
+    private int pedido;
 
     @Override public IBinder onBind(Intent i) { return null; }
 
     @SuppressWarnings("deprecation") // El modo nuevo del wifi solo sirve con la pantalla encendida.
     @Override public void onCreate() {
+        viva = true;
         memoria = new Memoria(this);
         avisador = getSystemService(NotificationManager.class);
         NotificationChannel c = new NotificationChannel(CANAL_FIJO, "Conexión con el local", NotificationManager.IMPORTANCE_LOW);
         c.setShowBadge(false);
         avisador.createNotificationChannel(c);
         despierto = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "comanda:avisos");
+        despierto.setReferenceCounted(false);
         wifi = ((WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "comanda:avisos");
+        wifi.setReferenceCounted(false);
     }
 
     @Override public int onStartCommand(Intent i, int marcas, int n) {
+        pedido = n;
         try {
             Notification fija = fija();
             if (Build.VERSION.SDK_INT >= 34) startForeground(FIJA, fija, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(FIJA, fija);
-        } catch (RuntimeException e) { stopSelf(); return START_NOT_STICKY; }
+        } catch (RuntimeException e) { stopSelf(n); return START_NOT_STICKY; }
         String accion = i == null ? null : i.getAction();
         if (VOY.equals(accion)) {
             memoria.anotar("atendidos", i.getStringExtra("clave"), i.getStringExtra("desde"));
             avisador.cancel(i.getStringExtra("etiqueta"), AVISO);
         } else if (PROBAR.equals(accion)) mano.postDelayed(this::probar, 5000);
         else if (REVISAR.equals(accion)) revisar();
-        if (!memoria.turno()) { stopSelf(); return START_NOT_STICKY; }
+        if (!memoria.turno()) { callar(); stopSelf(n); return START_NOT_STICKY; }
         if (hilo == null) {
             despierto.acquire();
             wifi.acquire();
@@ -84,16 +89,23 @@ public class Escucha extends Service {
     }
 
     @Override public void onDestroy() {
+        viva = false;
+        callar();
+        mano.removeCallbacksAndMessages(null);
+        avisador.cancelAll();
+    }
+    private void callar() {
         Thread h = hilo;
         hilo = null;
         conectada = false;
-        mano.removeCallbacksAndMessages(null);
+        ultimo = null;
+        estado = "";
         if (h != null) h.interrupt();
         HttpURLConnection c = conexion;
+        conexion = null;
         if (c != null) new Thread(c::disconnect).start();
         if (despierto.isHeld()) despierto.release();
         if (wifi.isHeld()) wifi.release();
-        avisador.cancelAll();
     }
 
     // ---------- Conexión ----------
@@ -111,17 +123,17 @@ public class Escucha extends Service {
                 // El servidor da señales cada 20 segundos: con un minuto de silencio, se cortó.
                 c.setReadTimeout(60_000);
                 int codigo = c.getResponseCode();
-                if (codigo == 401) { mano.post(this::terminar); return; }
+                if (codigo == 401) { mano.post(() -> { if (hilo == yo) terminar(); }); return; }
                 if (codigo != 200) throw new IOException("HTTP " + codigo);
                 espera = 2;
-                mano.post(() -> conectar(true));
+                mano.post(() -> { if (hilo == yo) conectar(true); });
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
                     for (String l; hilo == yo && (l = r.readLine()) != null; )
-                        if (l.startsWith("data: ")) { final String datos = l.substring(6); mano.post(() -> recibir(datos)); }
+                        if (l.startsWith("data: ")) { final String datos = l.substring(6); mano.post(() -> { if (hilo == yo) recibir(datos); }); }
                 }
             } catch (IOException | RuntimeException e) { /* se reintenta */ }
             if (hilo != yo) return;
-            mano.post(() -> conectar(false));
+            mano.post(() -> { if (hilo == yo) conectar(false); });
             try { Thread.sleep(espera * 1000L); } catch (InterruptedException e) { return; }
             espera = Math.min(30, espera * 2);
         }
@@ -137,7 +149,8 @@ public class Escucha extends Service {
         estado = x;
         avisador.notify(FIJA, fija());
     }
-    private void terminar() { memoria.turno(false); stopSelf(); }
+    /** Con el número del último pedido, Android no lo detiene si viene otro en camino: ese parte de nuevo. */
+    private void terminar() { memoria.turno(false); callar(); stopSelf(pedido); }
 
     // ---------- Avisos ----------
     private void recibir(String datos) {
