@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => ({
       registerType: 'autoUpdate',
       includeAssets: ['icono.svg', 'apple-touch-icon.png'],
       // El lector de PDF pesa 2 MB y solo se usa en Compras: se baja cuando hace falta.
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['pdf/**', 'assets/pdf*'] },
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['pdf/**', 'assets/pdf*'], navigateFallbackDenylist: [/^\/api\//] },
       manifest: {
         name: 'Comanda · POS gastronómico',
         short_name: 'Comanda',
