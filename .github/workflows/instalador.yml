@@ -3,7 +3,7 @@ name: Instalador de Windows
 on:
   push:
     branches: ['claude/**']
-    paths: ['instalador/**', 'android/**', 'servidor/**', 'src/**', 'package.json', '.github/workflows/instalador.yml']
+    paths: ['instalador/**', 'android/**', 'servidor/**', 'src/**', 'package.json', 'package-lock.json', 'vite.config.ts', 'index.html', 'public/**', '.github/workflows/instalador.yml']
   workflow_dispatch:
 
 permissions:
