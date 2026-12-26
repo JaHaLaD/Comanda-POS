@@ -43,6 +43,11 @@ jobs:
     needs: armar
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Varias veces a la vez: un cierre que ocurre a ratos no se ve en una sola corrida.
+    strategy:
+      fail-fast: false
+      matrix:
+        vez: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -58,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: fotos-android
+          name: fotos-android-${{ matrix.vez }}
           path: fotos-android
           retention-days: 7
 

@@ -13,7 +13,15 @@ const espera = (ms) => new Promise((ok) => setTimeout(ok, ms))
 let n = 0
 const foto = (nombre) => writeFileSync(join(fotos, `${++n}-${nombre}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 }))
 const ok = (v, que) => { if (!v) { try { foto('falla') } catch {} ; console.error(`FALLA · ${que}`); process.exit(1) } console.log(`ok · ${que}`) }
-const hasta = async (f, que, seg = 40) => { for (let i = 0; i < seg; i++) { let v; try { v = await f() } catch {} if (v) { console.log(`ok · ${que}`); return v } await espera(1000) } try { console.error('En pantalla:', [...pantalla().matchAll(/text="([^"]+)"/g)].map((m) => m[1]).join(' | '), '\nNotificaciones:', sh('dumpsys notification --noredact').split('\n').filter((l) => /android.t(itle|ext)=/.test(l)).join('\n'), '\n', adb('logcat', '-d').split('\n').filter((l) => /comanda|AndroidRuntime|chromium|cr_/.test(l)).slice(-60).join('\n')) } catch {} ok(false, que) }
+const hasta = async (f, que, seg = 40) => { for (let i = 0; i < seg; i++) { let v; try { v = await f() } catch {} if (v) { console.log(`ok · ${que}`); return v } await espera(1000) } try { console.error('En pantalla:', [...pantalla().matchAll(/text="([^"]+)"/g)].map((m) => m[1]).join(' | '), '\nNotificaciones:', sh('dumpsys notification --noredact').split('\n').filter((l) => /android.t(itle|ext)=/.test(l)).join('\n')) } catch {} porQue(); ok(false, que) }
+/** Si Android cerró la app, aquí dice por qué. */
+function porQue() {
+  for (const [titulo, f] of [
+    ['Cierres de la app', () => sh('dumpsys activity exit-info cl.comanda.app').split('\n').filter((l) => /timestamp|reason|description/.test(l)).slice(0, 12).join('\n')],
+    ['Caídas', () => adb('logcat', '-d', '-b', 'crash').split('\n').slice(-60).join('\n')],
+    ['Sistema', () => adb('logcat', '-d').split('\n').filter((l) => /cl\.comanda|lowmemorykiller|sandboxed_process|chromium|cr_/.test(l)).slice(-50).join('\n')],
+  ]) try { console.error(`--- ${titulo}\n${f()}`) } catch {}
+}
 const pantalla = () => { sh('uiautomator dump /sdcard/v.xml >/dev/null 2>&1'); return sh('cat /sdcard/v.xml') }
 /** Toca lo que diga ese texto, como lo haría una persona. */
 const tocar = (texto, exacto = false) => hasta(() => {
