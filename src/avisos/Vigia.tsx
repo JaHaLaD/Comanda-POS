@@ -72,7 +72,7 @@ function Cartel({ avisos }: { avisos: Aviso[] }) {
             <li key={idDe(a)} className="flex items-center gap-2 p-1.5">
               <button type="button" onClick={() => abrir(a)} className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 text-left active:bg-suave">
                 <BellRing size={22} className="shrink-0 text-libre-tx" />
-                <span className="min-w-0"><strong className="block truncate leading-tight">{a.titulo}</strong><span className="block truncate text-sm text-tinta2">{a.texto}</span></span>
+                <span className="min-w-0"><strong className="line-clamp-2 leading-tight">{a.titulo}</strong><span className="block truncate text-sm text-tinta2">{a.texto}</span></span>
               </button>
               <button type="button" onClick={() => atender([a])} className="min-h-12 shrink-0 rounded-xl bg-accion px-3 font-bold text-accion-tx active:scale-95">Ya voy</button>
             </li>
