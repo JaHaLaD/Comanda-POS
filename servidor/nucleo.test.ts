@@ -137,6 +137,26 @@ describe('sincronizar con el servidor del local', () => {
     expect(sinc(a)).toEqual([]); sinc(b); iguales(a, b)
   })
 
+  it('la hora en que un plato quedó listo y en que pidieron la cuenta llega al otro equipo', () => {
+    const cuenta = abrir(a, 'm-1')
+    pedir(a, cuenta)
+    expect(a.getState().enviarComanda(cuenta)).toBeUndefined()
+    sinc(a); sinc(b)
+    const plato = () => a.getState().comandas.find((x) => x.cuentaId === cuenta)!.items[0]
+    b.getState().marcarItems([plato().id], 'listo')
+    b.getState().pedirCuenta(cuenta, true)
+    expect(sinc(b)).toEqual([])
+    sinc(a); iguales(a, b)
+    expect(plato().listoEn).toBeTruthy()
+    expect(a.getState().cuentas.find((c) => c.id === cuenta)!.cuentaPedidaEn).toBeTruthy()
+    expect(local.avisosDe(EB.id).usuario).toBeTruthy()
+    b.getState().marcarItems([plato().id], 'preparando')
+    b.getState().pedirCuenta(cuenta, false)
+    expect(sinc(b)).toEqual([])
+    sinc(a); iguales(a, b)
+    expect(plato().listoEn).toBeUndefined()
+  })
+
   it('repetir un envío sin respuesta no duplica nada', () => {
     const insumos = a.getState().insumos
     const id = abrir(a, 'm-1'); pedir(a, id); a.getState().enviarComanda(id); pagar(a, id)
