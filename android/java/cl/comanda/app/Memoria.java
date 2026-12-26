@@ -16,7 +16,8 @@ final class Memoria {
     String base() { return p.getString("base", ""); }
     void base(String x) { p.edit().putString("base", x).apply(); }
     boolean turno() { return p.getBoolean("turno", false); }
-    void turno(boolean x) { p.edit().putBoolean("turno", x).apply(); }
+    /** Se guarda al momento: si Android cierra la app justo después, el servicio parte solo y tiene que saber que sigue el turno. */
+    void turno(boolean x) { p.edit().putBoolean("turno", x).commit(); }
     JSONObject ajustes() { return leer("ajustes"); }
     void ajustes(JSONObject x) { p.edit().putString("ajustes", x.toString()).apply(); }
 

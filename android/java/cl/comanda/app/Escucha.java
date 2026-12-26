@@ -85,6 +85,7 @@ public class Escucha extends Service {
             hilo = new Thread(this::escuchar, "avisos");
             hilo.start();
         }
+        // Android cierra la app a veces (falta memoria, o Google actualiza sus servicios): así la vuelve a partir solo.
         return START_STICKY;
     }
 

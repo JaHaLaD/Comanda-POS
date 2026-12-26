@@ -24,14 +24,15 @@ function porQue() {
 }
 const pantalla = () => { sh('uiautomator dump /sdcard/v.xml >/dev/null 2>&1'); return sh('cat /sdcard/v.xml') }
 /** Toca lo que diga ese texto, como lo haría una persona. */
-const tocar = (texto, exacto = false) => hasta(() => {
-  const x = [...pantalla().matchAll(/text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].findLast((m) => [m[1], m[2]].some((t) => (exacto ? t === texto : t.includes(texto))))
+const tocarAhora = (texto, exacto = false, ver = pantalla()) => {
+  const x = [...ver.matchAll(/text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g)].findLast((m) => [m[1], m[2]].some((t) => (exacto ? t === texto : t.includes(texto))))
   if (!x) return false
   const [a, b, c, d] = x.slice(3).map(Number)
   if (c <= a || d <= b) return false
   sh(`input tap ${(a + c) >> 1} ${(b + d) >> 1}`)
   return true
-}, `toca «${texto}»`)
+}
+const tocar = (texto, exacto = false) => hasta(() => tocarAhora(texto, exacto), `toca «${texto}»`)
 
 const datos = mkdtempSync(join(tmpdir(), 'comanda-'))
 const servidor = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'dist-local/servidor.mjs', '--datos', datos], { stdio: ['pipe', 'inherit', 'inherit'] })
@@ -75,9 +76,24 @@ foto('codigo')
 await tocar('Nombre de este equipo')
 sh('input text Celular')
 sh('input keyevent 66')
-await tocar('Diego')
-for (const x of '482915') await tocar(x, true)
-await hasta(() => pantalla().includes('Mesa 4'), 'Diego entra con su PIN')
+const vivo = () => { try { return sh('pidof cl.comanda.app').trim() } catch { return '' } }
+const pin = async () => { for (const x of '482915') await tocar(x, true) }
+// En un Android recién encendido, los servicios de Google se reinician y se llevan las apps abiertas. Se abre de nuevo, como haría una persona; cualquier otro cierre es una falla.
+const googleLaCerro = () => !vivo() && /DEPENDENCY DIED/.test(sh('dumpsys activity exit-info cl.comanda.app').split('timestamp=').find((x) => /process=cl\.comanda\.app /.test(x)) ?? '')
+const abrirSiGoogleLaCerro = () => {
+  if (!googleLaCerro()) return false
+  console.log('   Android cerró la app al reiniciarse los servicios de Google: se abre de nuevo')
+  sh('am start -W -n cl.comanda.app/.Principal')
+  return true
+}
+let paso = 0
+await hasta(() => {
+  if (abrirSiGoogleLaCerro()) { paso = 0; return false }
+  const x = pantalla()
+  if (x.includes('Mesa 4')) return true
+  if (paso === 0) { if (tocarAhora('Diego', false, x)) paso = 1 } else if (paso <= 6 && tocarAhora('482915'[paso - 1], true, x)) paso++
+  return false
+}, 'Diego entra con su PIN', 90)
 foto('mesas')
 await hasta(() => /Avisando a Diego/.test(sh('dumpsys notification --noredact')), 'la app escucha los avisos de Diego')
 
@@ -106,7 +122,6 @@ foto('bloqueado')
 await enviar('entregado', [{ t: 'comandas', id: 'k1', ruta: ['items', { id: 'i1' }, 'estado'], op: 'poner', v: 'entregado' }])
 await hasta(() => !/android.title=String \(Mesa 4: listo/.test(sh('dumpsys notification --noredact').split('mArchive')[0]), 'al entregarlo, el aviso se borra solo')
 // Lo que en un turno pasa a ratos, aquí a propósito: Android cierra la página, y se entra y se sale muchas veces.
-const vivo = () => { try { return sh('pidof cl.comanda.app').trim() } catch { return '' } }
 const escuchando = () => /Avisando a Diego/.test(sh('dumpsys notification --noredact').split('mArchive')[0])
 sh('dumpsys battery reset; dumpsys deviceidle unforce; wm dismiss-keyguard')
 sh('am start -W -n cl.comanda.app/.Principal')
@@ -133,8 +148,18 @@ if (vivo() !== antes) porQue()
 ok(vivo() === antes && escuchando(), 'también si la cierra con Comanda en segundo plano')
 sh('am start -W -n cl.comanda.app/.Principal')
 await hasta(() => /Mesa 4|Diego/.test(pantalla()), 'al volver se abre de nuevo')
+sh('input keyevent 223')
+await espera(2000)
+sh(`kill -9 ${vivo()}`)
+await hasta(() => vivo() && vivo() !== antes && escuchando(), 'si Android cierra la app entera con la pantalla bloqueada, vuelve sola y escucha', 90)
+await enviar('listo2', [{ t: 'comandas', id: 'k1', ruta: ['items', { id: 'i1' }, 'estado'], op: 'poner', v: 'listo' }, { t: 'comandas', id: 'k1', ruta: ['items', { id: 'i1' }, 'listoEn'], op: 'poner', v: new Date().toISOString() }])
+await hasta(() => /android.title=String \(Mesa 4: listo/.test(sh('dumpsys notification --noredact').split('mArchive')[0]), 'y vuelve a avisar')
+await enviar('entregado2', [{ t: 'comandas', id: 'k1', ruta: ['items', { id: 'i1' }, 'estado'], op: 'poner', v: 'entregado' }])
+sh('input keyevent 224')
+sh('wm dismiss-keyguard')
+sh('am start -W -n cl.comanda.app/.Principal')
+await hasta(() => /Mesa 4|Diego/.test(pantalla()), 'y al desbloquear se abre')
 
-const pin = async () => { for (const x of '482915') await tocar(x, true) }
 const estaDentro = () => pantalla().includes('Mesa 4')
 if (!estaDentro()) { await tocar('Diego'); await pin(); await hasta(estaDentro, 'Diego entra otra vez') }
 for (let i = 1; i <= 4; i++) {
