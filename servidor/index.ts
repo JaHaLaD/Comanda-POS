@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { format, parseArgs } from 'node:util'
+import { abrirApp } from './apk'
 import { abrirCertificados } from './certificados'
 import { crearServidor, direcciones } from './http'
 import { abrirLector } from './lector'
@@ -60,7 +61,7 @@ const respaldos = abrirRespaldos(local, respaldosEn)
 const practica = abrirPractica(local, join(datos, 'practica.db'))
 const aqui = dirname(fileURLToPath(import.meta.url))
 const lector = abrirLector(join(aqui, 'lector'))
-const servidor = crearServidor(local, join(aqui, 'app'), certificados, respaldos, practica, lector)
+const servidor = crearServidor(local, join(aqui, 'app'), certificados, respaldos, practica, lector, abrirApp(join(aqui, 'comanda-android.apk'), join(datos, 'firma-app.pem'), certificados.autoridad))
 const abrir = (s: typeof servidor.http, p: number) => new Promise<void>((ok) => {
   s.once('error', (e: NodeJS.ErrnoException) => {
     console.error(e.code === 'EADDRINUSE' ? `El puerto ${p} está ocupado. ¿Comanda ya está abierta?` : e)

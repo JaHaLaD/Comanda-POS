@@ -1,4 +1,4 @@
-import { ChevronDown, LogOut, Lock, Menu, Moon, Sun, Users } from 'lucide-react'
+import { BellRing, ChevronDown, LogOut, Lock, Menu, Moon, Sun, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { ocupacion } from '../domain/mesas'
 import { jornadaDe } from '../domain/tiempo'
@@ -11,6 +11,7 @@ import { PinPad } from '../ui/PinPad'
 import { Alertas } from './Alertas'
 import { EstadoNube } from './EstadoNube'
 import type { Modulo } from './modulos'
+import { AvisosEquipo } from '../features/admin/Notificaciones'
 
 export function Armazon({ modulos, actual, onIr, children }: { modulos: Modulo[]; actual?: string; onIr: (id: string) => void; children: ReactNode }) {
   const usuario = useUsuario()!
@@ -90,6 +91,7 @@ function SelectorPerfil() {
   const { usuarios, perfiles, config, cambiarPerfilPrueba } = useStore()
   const [abierto, setAbierto] = useState(false)
   const [pidePin, setPidePin] = useState<string | null>(null)
+  const [avisos, setAvisos] = useState(false)
   const [oscuro, alternarTema] = useTema()
   const perfil = (id: string) => perfiles.find((p) => p.id === id)?.nombre
   const cerrar = () => { setAbierto(false); setPidePin(null) }
@@ -104,6 +106,7 @@ function SelectorPerfil() {
         </span>
         <ChevronDown size={18} className="shrink-0" />
       </button>
+      {avisos && <Modal titulo="Notificaciones de este equipo" onCerrar={() => setAvisos(false)} ancho="max-w-md"><AvisosEquipo /></Modal>}
       {abierto && (
         <Modal
           titulo={destino ? `PIN de ${destino.nombre}` : 'Cambiar de perfil'} onCerrar={cerrar} ancho="max-w-md"
@@ -129,6 +132,7 @@ function SelectorPerfil() {
               </ul>
               <div className="mt-4 grid grid-cols-2 gap-2 border-t border-linea pt-4">
                 <Boton variante="borde" onClick={alternarTema} className="col-span-2">{oscuro ? <Sun size={20} /> : <Moon size={20} />} {oscuro ? 'Tema claro' : 'Tema oscuro'}</Boton>
+                <Boton variante="borde" onClick={() => { cerrar(); setAvisos(true) }} className="col-span-2"><BellRing size={20} /> Notificaciones de este equipo</Boton>
                 <Boton variante="borde" onClick={() => salir(false)}><Lock size={20} /> Bloquear</Boton>
                 <Boton
                   variante="borde"

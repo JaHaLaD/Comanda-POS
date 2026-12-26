@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { usePreparar, Vigia } from './avisos/Vigia'
 import { Acceso } from './features/acceso/Acceso'
 import { Puerta } from './features/acceso/Puerta'
 import { Cobro } from './features/cobro/Cobro'
@@ -25,10 +26,12 @@ export function App() {
   useEffect(vigilar, [])
   const usuario = useUsuario()
   const adentro = usePuerta((p) => p.estado === 'listo')
+  usePreparar(adentro && usuario?.activo ? usuario.id : undefined)
   return (
     <>
       <AvisoPractica />
       {!adentro ? <Puerta /> : usuario?.activo ? <Contenido key={usuario.id} /> : <Acceso />}
+      {adentro && usuario?.activo && <Vigia key={`avisos ${usuario.id}`} usuario={usuario} />}
       {adentro && <ColaImpresion />}
       <CapaAutorizacion />
       <CapaAvisos />

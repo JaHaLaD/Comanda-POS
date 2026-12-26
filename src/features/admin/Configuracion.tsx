@@ -1,5 +1,5 @@
 import {
-  ArrowLeft, ChefHat, ClipboardCheck, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Minus, Package, Plus, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Truck, Upload, Waypoints, type LucideIcon, FileSpreadsheet } from 'lucide-react'
+  ArrowLeft, BellRing, ChefHat, ClipboardCheck, ChevronRight, DatabaseBackup, FlaskConical, Download, LayoutGrid, MessageSquareText, Package, Printer, Receipt, RotateCcw, Server, ShieldAlert, Store, Trash2, Truck, Upload, Waypoints, type LucideIcon, FileSpreadsheet } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ocupacion } from '../../domain/mesas'
 import { frasesDe } from '../../domain/notas'
@@ -23,6 +23,9 @@ import { Traspaso } from './Traspaso'
 import { alternarEstacion, guardarImprimeAlEnviar, imprimeAlEnviar, recibirComandas, usePreferencias } from '../produccion/impresion'
 import { ir, useRuta } from '../../ui/hooks'
 import { Boton, Campo, CampoNumero, Interruptor, Lista, Modal, Panel } from '../../ui/kit'
+import { Minutos } from '../../ui/Minutos'
+import { reglaDe, TIPOS_AVISO } from '../../domain/avisos'
+import { Notificaciones } from './Notificaciones'
 
 const TIPOS: { id: TipoLocal; nombre: string; ajustes: Partial<Config> & { canales: Config['canales'] } }[] = [
   { id: 'bar', nombre: 'Bar', ajustes: { canales: { mesa: true, mostrador: true, delivery: false, retiro: false, habitacion: false }, apertura: 'comensales', minutosAlerta: 20, horaCorte: '05:00' } },
@@ -42,7 +45,7 @@ const CANALES: { id: Canal; nombre: string; detalle: string }[] = [
 
 const CORTO: Record<Canal, string> = { mesa: 'Mesas', mostrador: 'Mostrador', delivery: 'Delivery', retiro: 'Retiro', habitacion: 'Habitación', app: 'Apps' }
 
-type Seccion = 'datos' | 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'mesas' | 'stock' | 'cobro' | 'cierre' | 'reparto' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
+type Seccion = 'datos' | 'establecimiento' | 'canales' | 'estaciones' | 'notas' | 'notificaciones' | 'mesas' | 'stock' | 'cobro' | 'cierre' | 'reparto' | 'nube' | 'accesos' | 'impresion' | 'respaldo' | 'practica'
 const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono: LucideIcon }[] }[] = [
   { nombre: 'Mi local', secciones: [
     { id: 'establecimiento', nombre: 'Establecimiento', Icono: Store },
@@ -53,6 +56,7 @@ const GRUPOS: { nombre: string; secciones: { id: Seccion; nombre: string; Icono:
     { id: 'mesas', nombre: 'Mesas y reservas', Icono: LayoutGrid },
     { id: 'estaciones', nombre: 'Estaciones de producción', Icono: ChefHat },
     { id: 'notas', nombre: 'Notas a estación', Icono: MessageSquareText },
+    { id: 'notificaciones', nombre: 'Notificaciones', Icono: BellRing },
     { id: 'stock', nombre: 'Bodega y stock', Icono: Package },
     { id: 'cobro', nombre: 'Propinas, comprobantes y jornada', Icono: Receipt },
     { id: 'cierre', nombre: 'Cierre de caja', Icono: ClipboardCheck },
@@ -128,6 +132,7 @@ export function Configuracion() {
       </Panel>
     ),
     notas: <Frases />,
+    notificaciones: <Notificaciones />,
     mesas: (
       <Panel titulo="Mesas y reservas">
         <div className="space-y-5">
@@ -234,6 +239,7 @@ export function Configuracion() {
     canales: CANALES.filter((k) => activo(k.id)).map((k) => CORTO[k.id]).join(', ') || 'Ninguno activo',
     estaciones: s.estaciones.map((e) => e.nombre).join(', '),
     notas: frasesDe(c).join(', ') || 'Solo texto libre',
+    notificaciones: `${plural(TIPOS_AVISO.filter((t) => reglaDe(c, t.id).activo).length, 'aviso encendido', 'avisos encendidos')} · sonido de este equipo`,
     mesas: `${c.apertura === 'directa' ? 'Apertura directa' : 'Con comensales'} · alerta ${c.minutosAlerta} min`,
     stock: `${c.bodega === 'unica' ? 'Bodega única' : 'Bodega por estación'} · ${c.stockCero === 'bloquear' ? 'bloquea sin stock' : 'solo advierte'}`,
     cobro: `Propina ${c.propinaPct}% · corte ${c.horaCorte}`,
@@ -361,21 +367,6 @@ function TiemposEstacion({ estacion: e }: { estacion: Estacion }) {
     </div>
   )
 }
-/** Con botones para afinar, o se escribe el número. */
-function Minutos({ etiqueta, valor, onValor }: { etiqueta: string; valor: number; onValor: (n: number) => void }) {
-  const [v, setV] = useState(String(valor))
-  const boton = 'grid size-11 shrink-0 place-items-center rounded-xl bg-suave active:scale-95'
-  return (
-    <div role="group" aria-label={etiqueta} className="flex shrink-0 items-center gap-1">
-      <button type="button" aria-label="Un minuto menos" className={boton} onClick={() => onValor(valor - 1)}><Minus size={18} /></button>
-      <input aria-label={`${etiqueta} (minutos)`} inputMode="numeric" value={v} maxLength={3} onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value.replace(/\D/g, ''))}
-        onBlur={() => { if (v && Number(v) !== valor) onValor(Number(v)); setV(String(valor)) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-        className="cifra h-11 w-13 rounded-xl border-2 border-linea bg-panel text-center font-bold" />
-      <button type="button" aria-label="Un minuto más" className={boton} onClick={() => onValor(valor + 1)}><Plus size={18} /></button>
-    </div>
-  )
-}
-
 function EliminarEstacion({ id, onCerrar }: { id: string; onCerrar: () => void }) {
   const { estaciones, eliminarEstacion } = useStore()
   const otras = estaciones.filter((e) => e.id !== id)

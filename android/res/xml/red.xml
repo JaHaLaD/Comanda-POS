@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La app solo confía en el certificado del PC del local; el servidor lo pone aquí al entregar la app (servidor/apk.ts). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors><certificates src="@raw/autoridad" /></trust-anchors>
+    </base-config>
+</network-security-config>

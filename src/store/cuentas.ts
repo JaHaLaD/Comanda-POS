@@ -252,7 +252,11 @@ export const sliceCuentas = (set: Set, get: Get) => {
       if (e) return e
       editar(id, (d, k) => enviarBorradores(k, d))
     },
-    pedirCuenta: (id: string, pide: boolean) => editar(id, (c) => void (c.estado = pide ? 'pidiendo_cuenta' : 'abierta')),
+    pedirCuenta: (id: string, pide: boolean) => editar(id, (c) => {
+      c.estado = pide ? 'pidiendo_cuenta' : 'abierta'
+      if (pide) c.cuentaPedidaEn = ahoraIso()
+      else delete c.cuentaPedidaEn
+    }),
 
     /** Si la estación aún no lo empieza, los insumos vuelven a bodega; si no, queda como merma. */
     anularLinea(id: string, lineaId: string, cantidad: number, motivo: string, autId: string): Fallo {
@@ -389,7 +393,12 @@ export const sliceCuentas = (set: Set, get: Get) => {
 
     marcarItems: (itemIds: string[], estado: EstadoItem) =>
       set((s) => {
-        for (const k of s.comandas) for (const i of k.items) if (itemIds.includes(i.id) && i.estado !== 'anulado') i.estado = estado
+        for (const k of s.comandas) for (const i of k.items) {
+          if (!itemIds.includes(i.id) || i.estado === 'anulado') continue
+          if (estado === 'listo' && i.estado !== 'listo') i.listoEn = ahoraIso()
+          else if (estado === 'pendiente' || estado === 'preparando') delete i.listoEn
+          i.estado = estado
+        }
       }),
     ajustarStock: (insumoId: string, bodegaId: string, delta: number, motivo: string) =>
       set((s) => moverStock(s, insumoId, bodegaId, delta, motivo)),

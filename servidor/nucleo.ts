@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { backup, DatabaseSync } from 'node:sqlite'
+import { avisosPara, type Aviso, type DatosAvisos } from '../src/domain/avisos'
 import { aplicarEn, TABLAS, type Cambio, type Fila, type Movimiento } from '../src/domain/movimientos'
 import { acumular, type Estadisticas } from '../src/domain/estadisticas'
 import { puede } from '../src/domain/permisos'
@@ -57,10 +58,12 @@ export function abrirLocal(archivo: string) {
     create table if not exists equipos (id text primary key, nombre text not null, llave text not null unique, creado int not null, visto int not null, anulado int) strict;
     create table if not exists codigos (codigo text primary key, vence int not null) strict;
     create table if not exists sesiones (token text primary key, usuario_id text not null, equipo_id text not null references equipos (id), vence int not null) strict;
+    create table if not exists atiende (equipo_id text primary key, usuario_id text not null) strict;
     create table if not exists conocidos (equipo_id text not null references equipos (id), usuario_id text not null, primary key (equipo_id, usuario_id)) strict;
     create table if not exists movimientos (id text primary key, usuario_id text not null, equipo_id text not null, recibido int not null, con_sesion int not null, rechazo text, cambios text) strict;
     create table if not exists registro (id integer primary key, fecha int not null, tipo text not null, equipo_id text, usuario_id text, detalle text not null default '') strict;
   `)
+  let paraAvisos: { rev: number; datos: DatosAvisos } | undefined
   const consultas = new Map<string, ReturnType<typeof db.prepare>>()
   const q = (sql: string) => {
     let s = consultas.get(sql)
@@ -325,6 +328,7 @@ export function abrirLocal(archivo: string) {
       return juntos(() => {
         if (!hacer('update equipos set anulado = ? where id = ? and anulado is null', Date.now(), texto(p.p_id, 60)).changes) return { error: 'Ese equipo ya no está autorizado.' }
         hacer('delete from sesiones where equipo_id = ?', p.p_id)
+        hacer('delete from atiende where equipo_id = ?', p.p_id)
         anotar('equipo_anulado', p.p_id, yo)
         return { ok: true }
       })
@@ -379,6 +383,7 @@ export function abrirLocal(archivo: string) {
       const token = randomBytes(32).toString('base64url')
       hacer('insert into sesiones values (?, ?, ?, ?)', huella(token), id, equipo.id, Date.now() + SESION_MS)
       conocer(equipo, id)
+      hacer('insert or replace into atiende values (?, ?)', equipo.id, id)
       anotar('ingreso', equipo.id, id)
       let turno = lista<Turno>('turnos').filter((t) => t.usuarioId === id && !t.fin).sort((a, b) => (a.inicio < b.inicio ? 1 : -1))[0]
       if (!turno) { turno = { id: randomUUID(), usuarioId: id, inicio: iso() }; escribir('turnos', turno.id, turno) }
@@ -388,6 +393,7 @@ export function abrirLocal(archivo: string) {
       const yo = quien(equipo, p.p_token)
       if (!yo) return { ok: true }
       hacer('delete from sesiones where token = ?', huella(p.p_token))
+      if (p.p_terminar === true) hacer('delete from atiende where usuario_id = ?', yo)
       if (p.p_terminar === true) for (const t of lista<Turno>('turnos')) if (t.usuarioId === yo && !t.fin) escribir('turnos', t.id, { ...t, fin: iso() })
       return { ok: true }
     }),
@@ -462,7 +468,10 @@ export function abrirLocal(archivo: string) {
         const id = u.id ? String(u.id) : `#${String(mayor + 1).padStart(2, '0')}`
         escribir('usuarios', id, { id, nombre, perfilId: u.perfilId, activo, ...(u.permisosPropios && { permisosPropios: u.permisosPropios }) })
         if (p.p_pin != null) ponerPin(id, p.p_pin)
-        if (!activo || (p.p_pin != null && id !== yo)) hacer('delete from sesiones where usuario_id = ?', id)
+        if (!activo || (p.p_pin != null && id !== yo)) {
+          hacer('delete from sesiones where usuario_id = ?', id)
+          hacer('delete from atiende where usuario_id = ?', id)
+        }
         anotar(activo ? 'persona_guardada' : 'persona_quitada', equipo.id, yo, id)
         return { id }
       })
@@ -519,6 +528,21 @@ export function abrirLocal(archivo: string) {
         return { vistos: ms.map((m) => m.id), rechazos, ...(yo && autorizado(yo, 'equipo') && { alertas: alertas() }), filas: [...n.filas, ...deVuelta.values()], cursor: n.cursor, mas: n.mas }
       })
     },
+    /** Lo que le toca a quien usa este equipo, aunque lo tenga bloqueado: hasta que termine su turno o entre otra persona. */
+    avisosDe(equipoId: string, ahora = new Date()): { usuario: string | null; avisos: Aviso[] } {
+      const u = usuario(uno<{ usuario_id: string }>('select usuario_id from atiende where equipo_id = ?', equipoId)?.usuario_id ?? '')
+      if (!u?.activo) return { usuario: null, avisos: [] }
+      const rev = api.rev()
+      if (paraAvisos?.rev !== rev) {
+        const recientes = <T>(t: string, donde: string, ...v: any[]) => todos<{ datos: string }>(`select datos from filas where t = ? and borrado = 0 and ${donde} order by orden`, t, ...v).map((x) => JSON.parse(x.datos) as T)
+        paraAvisos = { rev, datos: {
+          config: leer('config', 'config')?.datos as Config, estaciones: lista('estaciones'), mesas: lista('mesas'),
+          cuentas: recientes('cuentas', "json_extract(datos, '$.estado') in ('abierta', 'pidiendo_cuenta')"),
+          comandas: recientes('comandas', 'cambiado > ?', ahora.getTime() - 6 * 3600_000),
+        } }
+      }
+      return { usuario: u.nombre, avisos: paraAvisos.datos.config ? avisosPara(paraAvisos.datos, u, ahora) : [] }
+    },
     // ---------- Práctica y puesta en marcha ----------
     practicaDesde(ms?: number | null): number | undefined {
       if (ms === null) hacer("delete from ajustes where clave = 'practica'")
@@ -536,7 +560,7 @@ export function abrirLocal(archivo: string) {
       const c = new DatabaseSync(destino)
       try {
         c.exec(`pragma foreign_keys = off; begin;
-          delete from filas where t in ${DE_VENTAS}; delete from sesiones; delete from codigos; delete from movimientos; delete from registro;
+          delete from filas where t in ${DE_VENTAS}; delete from sesiones; delete from atiende; delete from codigos; delete from movimientos; delete from registro;
           update equipos set llave = 'copia ' || id; delete from ajustes where clave in ('practica', 'clave_respaldo', 'respaldo', 'registro_visto', 'local'); commit; vacuum;`)
       } finally { c.close() }
     },
@@ -550,6 +574,7 @@ export function abrirLocal(archivo: string) {
         db.exec(`delete from filas where t in ${DE_VENTAS}`)
         for (const { unionTemporal, unidaA, ...m } of lista<Objeto>('mesas')) if (unionTemporal) escribir('mesas', m.id, m)
         hacer('delete from sesiones')
+        hacer('delete from atiende')
         fijar('local', randomUUID())
         siguienteRev()
         anotar('empezo_de_cero', equipo.id, yo, `${n} cuentas borradas`)
@@ -642,7 +667,7 @@ export function abrirLocal(archivo: string) {
       await backup(db, destino)
       const c = new DatabaseSync(destino)
       try {
-        c.exec(`pragma journal_mode = delete; pragma foreign_keys = off; ${['sesiones', 'conocidos', 'codigos', 'equipos'].map((t) => `delete from ${t};`).join(' ')} vacuum;`)
+        c.exec(`pragma journal_mode = delete; pragma foreign_keys = off; ${['sesiones', 'atiende', 'conocidos', 'codigos', 'equipos'].map((t) => `delete from ${t};`).join(' ')} vacuum;`)
       } finally { c.close() }
     },
     /** Solo en un servidor sin local. Los equipos se autorizan de nuevo. */

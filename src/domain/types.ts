@@ -1,3 +1,5 @@
+import type { ReglaAviso, TipoAviso } from './avisos'
+
 /** Todas las fechas son ISO 8601 y todos los montos son pesos chilenos enteros. */
 
 export type Canal = 'mesa' | 'mostrador' | 'delivery' | 'retiro' | 'habitacion' | 'app'
@@ -31,6 +33,8 @@ export interface Config {
   toleranciaConteo?: number
   stockCriticoPct?: number
   diasVencimiento?: number
+  /** Notificaciones: lo que cambió respecto de domain/avisos.ts. */
+  avisos?: Partial<Record<TipoAviso, ReglaAviso>>
   /** Un reporte por jornada (suma todas sus cajas) o uno por cada caja. Sin definir: jornada. */
   cierre?: 'jornada' | 'caja'
   /** Oculta el efectivo esperado hasta que se cuenta. Sin definir: sí. */
@@ -432,6 +436,7 @@ export interface Cuenta {
   app?: VentaApp
   abiertaEn: string
   ultimoPedidoEn?: string
+  cuentaPedidaEn?: string
   cerradaEn?: string
   /** Solo con comprobantes SII: queda en cola hasta conectar un proveedor. */
   boleta?: 'pendiente_envio'
@@ -453,6 +458,8 @@ export interface ItemComanda {
   /** Todos los involucrados; en un compartido, quienes lo comparten. */
   comensales?: string[]
   estado: EstadoItem
+  /** Cuándo se marcó listo. */
+  listoEn?: string
 }
 
 /** Datos de ubicación tal como estaban al enviar la comanda. */

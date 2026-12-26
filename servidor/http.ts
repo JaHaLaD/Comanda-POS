@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIP } from 'node:net'
 import { hostname } from 'node:os'
 import { extname, join, normalize, sep } from 'node:path'
+import type { AppAndroid } from './apk'
 import { ipsLocales, type Certificados } from './certificados'
 import { paginaCerrada, paginaInstalar } from './instalar'
 import { MAX_FOTO, type Lector } from './lector'
@@ -17,6 +18,7 @@ import { FUNCIONES, type Local } from './nucleo'
 const COOKIE = { cifrada: '__Host-comanda_equipo', pc: 'comanda_equipo' }
 const MAX_CONEXIONES_POR_IP = 60
 const MAX_VIVOS_POR_EQUIPO = 12
+const MAX_ESCUCHAS_POR_EQUIPO = 3
 const MAX_CUERPO = 4 * 1024 * 1024
 const MAX_TRASPASO = 24 * 1024 * 1024
 const MAX_RESPALDO = 512 * 1024 * 1024
@@ -54,8 +56,17 @@ export interface Servidor {
   renovar: () => void
   cerrarTodo: () => Promise<void>
 }
-export function crearServidor(local: Local, carpeta: string, certificados: Certificados, respaldos: Respaldos, practica: Practica, lector: Lector): Servidor {
+export function crearServidor(local: Local, carpeta: string, certificados: Certificados, respaldos: Respaldos, practica: Practica, lector: Lector, app: AppAndroid): Servidor {
   const vivos = new Map<ServerResponse, string>()
+  /** Apps de Android esperando avisos, y lo último que se le mandó a cada una. */
+  const escuchas = new Map<ServerResponse, { equipo: string; ultimo: string }>()
+  const avisarApps = (cuales: Iterable<ServerResponse> = escuchas.keys()) => {
+    for (const r of cuales) {
+      const e = escuchas.get(r)!
+      const m = JSON.stringify({ ...datos().avisosDe(e.equipo), practica: practica.activa() })
+      if (m !== e.ultimo) { e.ultimo = m; r.write(`data: ${m}\n\n`) }
+    }
+  }
   const codigosPorIp = freno(10, 10 * 60_000)
   const codigosEnTotal = freno(600, 10 * 60_000)
   /** Los permisos de los equipos son siempre los del local de verdad; los datos, los que toquen. */
@@ -66,13 +77,17 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
     if (rev === anunciada) return
     anunciada = rev
     for (const r of vivos.keys()) r.write(`data: ${rev}\n\n`)
+    avisarApps()
   }
   /** Cambió el local con el que se trabaja: cada equipo vuelve a preguntar cuál es. */
   const cambioLocal = () => {
     anunciada = datos().rev()
     for (const r of vivos.keys()) r.write('event: local\ndata: 1\n\n')
+    avisarApps()
   }
-  const latido = setInterval(() => { for (const r of vivos.keys()) r.write(': \n\n') }, 20_000).unref()
+  const latido = setInterval(() => { for (const r of [...vivos.keys(), ...escuchas.keys()]) r.write(': \n\n') }, 20_000).unref()
+  // Los que dependen del reloj: «lleva 20 minutos sin pedir».
+  const reloj = setInterval(() => { try { avisarApps() } catch (e) { console.error('Avisos:', e) } }, 5000).unref()
 
   const responder = (r: ServerResponse, estado: number, datos: object, mas: Record<string, string> = {}) => {
     r.writeHead(estado, { ...CABECERAS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...mas })
@@ -86,7 +101,7 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
     const equipo = local.equipoDe(llave)
     const aprobado = typeof equipo === 'object'
     if (ruta === '/api/estado' && q.method === 'GET')
-      return responder(r, 200, aprobado ? { aprobado, equipo: equipo.nombre, ...datos().estado(), practica: practica.activa(), direcciones: direcciones(http, https), huella: certificados.huella } : { aprobado, anulado: equipo === 'anulado', ...(!cifrada && local.sinEquipos() && { primero: true }) })
+      return responder(r, 200, aprobado ? { aprobado, equipo: equipo.nombre, ...datos().estado(), practica: practica.activa(), direcciones: direcciones(http, https), huella: certificados.huella, app: app.hay() } : { aprobado, anulado: equipo === 'anulado', ...(!cifrada && local.sinEquipos() && { primero: true }) })
 
     if (ruta === '/api/vivo' && q.method === 'GET') {
       if (!aprobado) return responder(r, 401, { error: 'Equipo no autorizado.', codigo: 'equipo' })
@@ -95,6 +110,23 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
       r.write(`retry: 2000\ndata: ${datos().rev()}\n\n`)
       vivos.set(r, equipo.id)
       r.on('close', () => vivos.delete(r))
+      return
+    }
+
+    if (ruta === '/api/avisos' && q.method === 'GET') {
+      if (!aprobado) return responder(r, 401, { error: 'Equipo no autorizado.', codigo: 'equipo' })
+      if ([...escuchas.values()].filter((e) => e.equipo === equipo.id).length >= MAX_ESCUCHAS_POR_EQUIPO) return responder(r, 429, { error: 'Demasiadas conexiones.' })
+      r.writeHead(200, { ...CABECERAS, 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
+      escuchas.set(r, { equipo: equipo.id, ultimo: '' })
+      r.on('close', () => escuchas.delete(r))
+      return avisarApps([r])
+    }
+    if (ruta === '/api/comanda.apk' && q.method === 'GET') {
+      if (!aprobado) return responder(r, 401, { error: 'Equipo no autorizado.', codigo: 'equipo' })
+      const apk = await app.armar(direcciones(http, https).map((d) => d.app))
+      if (!apk) return responder(r, 404, { error: 'Esta instalación no trae la app de Android.' })
+      r.writeHead(200, { ...CABECERAS, 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename="Comanda.apk"', 'Cache-Control': 'no-store', 'Content-Length': apk.length })
+      r.end(apk)
       return
     }
 
@@ -161,8 +193,9 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
       return responder(r, 409, { error: 'Este equipo tiene los datos de otro momento. Se actualiza solo; si no, recarga la página.', codigo: 'local' })
     const x = await ahora[nombre](equipo, p) as object
     responder(r, 200, x)
-    if (nombre === 'equipos_anular' && 'ok' in x) for (const [v, id] of vivos) if (id === p.p_id) v.end()
+    if (nombre === 'equipos_anular' && 'ok' in x) for (const [v, id] of [...vivos, ...[...escuchas].map(([v, e]) => [v, e.equipo] as const)]) if (id === p.p_id) v.end()
     anunciar()
+    if (nombre === 'iniciar_turno' || nombre === 'cerrar_sesion') avisarApps()
   }
 
   async function archivo(q: IncomingMessage, r: ServerResponse, ruta: string): Promise<void> {
@@ -225,7 +258,8 @@ export function crearServidor(local: Local, carpeta: string, certificados: Certi
     renovar: () => https.setSecureContext({ ...certificados.sitio(), minVersion: 'TLSv1.2' }),
     cerrarTodo: async () => {
       clearInterval(latido)
-      for (const v of vivos.keys()) v.end()
+      clearInterval(reloj)
+      for (const v of [...vivos.keys(), ...escuchas.keys()]) v.end()
       await Promise.all([http, https].map((s) => new Promise<void>((ok) => { s.close(() => ok()); s.closeAllConnections() })))
     },
   }

@@ -25,7 +25,7 @@ beforeEach(async () => {
   writeFileSync(join(d, 'index.html'), 'app')
   local = abrirLocal(':memory:')
   practica = abrirPractica(local, join(d, 'practica.db'))
-  s = crearServidor(local, d, c, abrirRespaldos(local, d), practica, { leer: async (b) => ({ filas: [`${b.length} bytes`] }), cerrar: async () => {} })
+  s = crearServidor(local, d, c, abrirRespaldos(local, d), practica, { leer: async (b) => ({ filas: [`${b.length} bytes`] }), cerrar: async () => {} }, { hay: () => true, armar: async (d) => Buffer.from(d.join()) })
   await Promise.all([s.http, s.https].map((x) => new Promise<void>((ok) => x.listen(0, '127.0.0.1', ok))))
   U = `https://127.0.0.1:${(s.https.address() as AddressInfo).port}`
   H = `http://127.0.0.1:${(s.http.address() as AddressInfo).port}`
@@ -223,4 +223,44 @@ it('en práctica todos trabajan en la copia, y nada de verdad entra en ella ni a
   const x = await (await venta('v1', deVerdad)).json()
   expect(x.filas.filter((f: { t: string }) => f.t === 'cuentas').map((f: { id: string }) => f.id)).toEqual(['v1'])
   flujo.destroy()
+})
+
+it('los avisos llegan a la app del garzón aunque bloquee, y se cortan al terminar el turno o quitar el equipo', async () => {
+  const admin = await aprobar()
+  await crear(admin)
+  const { token: jefe } = await entrar(admin)
+  await post('/api/guardar_usuario', { p_token: jefe, p_usuario: { id: '#02', nombre: 'Diego', perfilId: 'g', activo: true }, p_pin: '482915' }, { Cookie: admin })
+  const celular = await aprobar('Celular')
+  const { token } = await entrar(celular, '482915', '#02')
+  const hace = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+  const cambios = [
+    { t: 'config', id: 'config', op: 'alta', v: { minutosAlerta: 20 } },
+    { t: 'cuentas', id: 'c1', op: 'alta', v: { id: 'c1', folio: 7, canal: 'mesa', garzonId: '#02', estado: 'abierta', comensales: [], lineas: [], pagos: [], padrinos: {}, subgrupos: [], abiertaEn: hace(11) } },
+  ]
+  expect((await pedir(`${U}/api/avisos`)).status).toBe(401)
+  expect((await pedir(`${U}/api/comanda.apk`)).status).toBe(401)
+  const r = await pedir(`${U}/api/avisos`, { headers: { Cookie: celular } })
+  expect(r.headers.get('content-type')).toBe('text/event-stream')
+  let texto = ''
+  let cerrado = false
+  r.flujo.setEncoding('utf8').on('data', (x: string) => { texto += x }).on('close', () => { cerrado = true })
+  const ultimo = () => JSON.parse(texto.trim().split('\n').filter((l) => l.startsWith('data: ')).at(-1)!.slice(6))
+  await vi.waitFor(() => expect(ultimo()).toEqual({ usuario: 'Diego', avisos: [], practica: false }))
+  for (const c of cambios) {
+    const x = await (await post('/api/sincronizar', { p_movimientos: [{ id: `m-${c.id}`, fecha: hace(0), usuarioId: '#01', cambios: [c] }], p_cursor: 0, p_token: jefe }, { Cookie: admin })).json()
+    if (c.t === 'config') expect(x.rechazos).toEqual([])
+  }
+  // Quien administra en esta prueba no toma pedidos: la mesa la abre el garzón.
+  const x = await (await post('/api/sincronizar', { p_movimientos: [{ id: 'm-garzon', fecha: hace(0), usuarioId: '#02', cambios: [cambios[1]] }], p_cursor: 0, p_token: token }, { Cookie: celular })).json()
+  expect(x.rechazos).toEqual([])
+  await vi.waitFor(() => expect(ultimo().avisos).toMatchObject([{ tipo: 'sin_pedido', ruta: 'cuenta/c1' }]))
+  await post('/api/cerrar_sesion', { p_token: token }, { Cookie: celular })
+  await new Promise((ok) => setTimeout(ok, 100))
+  expect(ultimo().usuario).toBe('Diego')
+  const { token: otro } = await entrar(celular, '482915', '#02')
+  await post('/api/cerrar_sesion', { p_token: otro, p_terminar: true }, { Cookie: celular })
+  await vi.waitFor(() => expect(ultimo()).toMatchObject({ usuario: null, avisos: [] }))
+  const id = (await (await post('/api/equipos_listar', { p_token: jefe }, { Cookie: admin })).json()).equipos.find((e: { nombre: string }) => e.nombre === 'Celular').id
+  await post('/api/equipos_anular', { p_token: jefe, p_id: id }, { Cookie: admin })
+  await vi.waitFor(() => expect(cerrado).toBe(true))
 })

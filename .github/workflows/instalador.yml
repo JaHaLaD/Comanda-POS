@@ -3,7 +3,7 @@ name: Instalador de Windows
 on:
   push:
     branches: ['claude/**']
-    paths: ['instalador/**', 'servidor/**', 'src/**', 'package.json', '.github/workflows/instalador.yml']
+    paths: ['instalador/**', 'android/**', 'servidor/**', 'src/**', 'package.json', '.github/workflows/instalador.yml']
   workflow_dispatch:
 
 permissions:
@@ -21,6 +21,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build:local
+      - run: android/armar.sh
+        env:
+          VERSION_APP: ${{ github.run_number }}
       - run: sudo apt-get update && sudo apt-get install -y nsis
       - run: instalador/armar.sh
       - uses: actions/upload-artifact@v7
@@ -30,6 +33,34 @@ jobs:
             dist-instalador/ComandaInstalador.exe
             dist-instalador/ComandaInstalador.exe.sha256
           retention-days: 30
+      - uses: actions/upload-artifact@v7
+        with:
+          name: para-probar-android
+          path: dist-local
+          retention-days: 1
+
+  android:
+    needs: armar
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: para-probar-android
+          path: dist-local
+      - run: sudo chmod 666 /dev/kvm
+      - name: Avisar con la pantalla bloqueada en Android
+        run: android/probar.sh fotos-android
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: fotos-android
+          path: fotos-android
+          retention-days: 7
 
   probar:
     needs: armar

@@ -19,7 +19,7 @@ const S = () => useStore.getState()
 export interface Direccion { instalar: string; app: string }
 type Estado = 'revisando' | 'sin_servidor' | 'sin_permiso' | 'crear' | 'otro' | 'listo'
 /** Qué ve este equipo antes de la pantalla de ingreso. Uno que ya entró antes abre aunque el PC esté apagado. */
-export const usePuerta = create<{ estado: Estado; anulado?: boolean; primero?: boolean; direcciones: Direccion[]; huella?: string; alertas: number; practica: boolean; otroPractica?: boolean }>(() => ({ practica: LOCAL && enPractica(), estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [], alertas: 0 }))
+export const usePuerta = create<{ estado: Estado; anulado?: boolean; primero?: boolean; direcciones: Direccion[]; huella?: string; app?: boolean; alertas: number; practica: boolean; otroPractica?: boolean }>(() => ({ practica: LOCAL && enPractica(), estado: !LOCAL || vinculado() ? 'listo' : 'revisando', direcciones: [], alertas: 0 }))
 
 /** undefined = el servidor no respondió como se esperaba. */
 export async function pedir(funcion: string, datos?: object): Promise<{ estado: number; datos: any } | undefined> {
@@ -32,7 +32,7 @@ export async function pedir(funcion: string, datos?: object): Promise<{ estado: 
   } catch { return undefined }
 }
 
-export interface EstadoServidor { aprobado: boolean; anulado?: boolean; primero?: boolean; local?: string; listo?: boolean; practica?: boolean; direcciones?: Direccion[]; huella?: string }
+export interface EstadoServidor { aprobado: boolean; anulado?: boolean; primero?: boolean; local?: string; listo?: boolean; practica?: boolean; direcciones?: Direccion[]; huella?: string; app?: boolean }
 export async function revisarPuerta(): Promise<void> {
   const r = await pedir('estado')
   if (!r || r.estado !== 200) return usePuerta.setState({ estado: vinculado() ? 'listo' : 'sin_servidor' })
@@ -42,7 +42,7 @@ export async function revisarPuerta(): Promise<void> {
     if (e.anulado && vinculado()) { olvidarTodo(); location.reload(); return }
     return usePuerta.setState({ estado: 'sin_permiso', anulado: e.anulado, primero: e.primero })
   }
-  usePuerta.setState({ direcciones: e.direcciones ?? [], huella: e.huella })
+  usePuerta.setState({ direcciones: e.direcciones ?? [], huella: e.huella, app: e.app })
   if (vinculado()) {
     if (leerLocal() === e.local && e.listo) return usePuerta.setState({ estado: 'listo' })
     // Lo que quedó sin enviar de una práctica no le sirve a nadie; lo de verdad espera a que la práctica termine.

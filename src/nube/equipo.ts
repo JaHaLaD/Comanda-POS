@@ -1,4 +1,5 @@
 import type { Autorizacion, Perfil, PermisoAutorizacion, Turno } from '../domain/types'
+import { puente } from '../avisos/equipo'
 import { puede } from '../domain/permisos'
 import { uid } from '../lib/id'
 import { useStore } from '../store'
@@ -60,6 +61,7 @@ export function salir(terminar: boolean): void {
     if (terminar && id) olvidarPin(id)
     if (token) void llamar('cerrar_sesion', { p_token: token, p_terminar: terminar })
   }
+  if (terminar) puente?.turno(false)
   if (terminar) S().terminarTurno()
   else S().bloquear()
 }
